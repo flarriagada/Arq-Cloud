@@ -1,0 +1,29 @@
+[
+  {
+    "company_id": "empresa_a",
+    "call_id": "C01",
+    "fecha": "2026-12-01",
+    "version": 1,
+    "estado": "completada",
+    "categoria": "reclamo",
+    "tema": "facturación"
+  },
+  {
+    "company_id": "empresa_a",
+    "call_id": "C02",
+    "fecha": "2026-12-01",
+    "version": 1,
+    "estado": "completada",
+    "categoria": "consulta",
+    "tema": "horarios"
+  },
+  {
+    "company_id": "empresa_b",
+    "call_id": "C03",
+    "fecha": "2026-12-01",
+    "version": 1,
+    "estado": "completada",
+    "categoria": "reclamo",
+    "tema": "garantía"
+  }
+]

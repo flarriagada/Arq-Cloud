@@ -1,0 +1,65 @@
+[
+  {
+    "company_id": "empresa_a",
+    "call_id": "C01",
+    "fecha": "2026-12-01",
+    "version": 1,
+    "estado": "completada",
+    "categoria": "reclamo",
+    "tema": "facturación"
+  },
+  {
+    "company_id": "empresa_a",
+    "call_id": "C02",
+    "fecha": "2026-12-01",
+    "version": 1,
+    "estado": "completada",
+    "categoria": "consulta",
+    "tema": "horarios"
+  },
+  {
+    "company_id": "empresa_b",
+    "call_id": "C03",
+    "fecha": "2026-12-01",
+    "version": 1,
+    "estado": "completada",
+    "categoria": "reclamo",
+    "tema": "garantía"
+  },
+  {
+    "company_id": "empresa_a",
+    "call_id": "C03",
+    "fecha": "2026-12-01",
+    "version": 1,
+    "estado": "completada",
+    "categoria": "reclamo",
+    "tema": "despacho"
+  },
+  {
+    "company_id": "empresa_a",
+    "call_id": "C03",
+    "fecha": "2026-12-01",
+    "version": 1,
+    "estado": "completada",
+    "categoria": "reclamo",
+    "tema": "despacho"
+  },
+  {
+    "company_id": "empresa_a",
+    "call_id": "C04",
+    "fecha": "2026-12-01",
+    "version": 1,
+    "estado": "pendiente",
+    "categoria": null,
+    "tema": null
+  },
+  {
+    "company_id": "empresa_a",
+    "call_id": "C01",
+    "fecha": "2026-12-01",
+    "version": 2,
+    "estado": "fallida",
+    "categoria": null,
+    "tema": null
+  }
+]

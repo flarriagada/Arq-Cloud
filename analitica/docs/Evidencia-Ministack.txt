@@ -1,0 +1,32 @@
+Evidencia del ensayo local de analítica
+Fecha del ensayo: 2026-12-06
+Empresa ficticia de prueba: ensayo_848473f6c471
+Entorno: Ministack en http://127.0.0.1:4566, VScode
+Extractos de la salida de la terminal
+
+Comando ejecutado desde la carpeta analitica:
+.\.venv\Scripts\python.exe ensayo_ministack.py --endpoint http://127.0.0.1:4566
+
+1. Aprovisionamiento local con Terraform
+Apply complete! Resources: 2 added, 0 changed, 0 destroyed.
+analytics_bucket = "h3-ensayo-analitica"
+source_table = "h3-ensayo-resultados"
+
+2. Lectura de resultados, publicación y consulta del Parquet
+Las dos etapas utilizaron la misma empresa, fecha y ubicación analítica:
+Publicado: s3://h3-ensayo-analitica/curated/company_id=ensayo_848473f6c471/fecha=2026-12-06/llamadas.parquet
+
+Antes:
+{"company_id": "ensayo_848473f6c471", "fecha": "2026-12-06", "llamadas": 2, "reclamos": 1, "ids_reclamos": ["C01"]}
+Empresa: ensayo_848473f6c471 | Fecha: 2026-12-06 | Llamadas completadas: 2 | Reclamos: 1
+
+Después:
+{"company_id": "ensayo_848473f6c471", "fecha": "2026-12-06", "llamadas": 3, "reclamos": 2, "ids_reclamos": ["C01", "C03"]}
+Motor: SQLite local sobre Parquet | Archivo: s3://h3-ensayo-analitica/curated/company_id=ensayo_848473f6c471/fecha=2026-12-06/llamadas.parquet
+Empresa: ensayo_848473f6c471 | Fecha: 2026-12-06 | Llamadas completadas: 3 | Reclamos: 2
+call_id: C03 | Filas presentes: 1 | De ellas, reclamos: 1
+Verificado: 2 llamadas/1 reclamo antes; 3 llamadas/2 reclamos después, con C03 presente una sola vez.
+
+Alcance: se verificó el bloque analítico local con resultados ficticios de llamadas.
+Se leyó de DynamoDB de Ministack, se publicó Parquet en S3 de Ministack y se consultó su contenido con SQLite.
+El ensayo comenzó con registros ya clasificados. No incluyó carga o transcripción de audio, SQS/Lambda, Glue/Athena ni ejecución en AWS real.

@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+salida_local/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
