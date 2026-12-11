@@ -4,6 +4,10 @@
 
 ## Joaquín: qué debe escribir
 
+Implementación del publicador: [backend/resultados.py](../../backend/resultados.py).
+Ver [integración y pruebas](../../backend/README.md). Aún debe invocarse desde el
+procesamiento real de audio, que no está incluido en este repositorio.
+
 Una fila de **resultado de la llamada completa**, después de terminar el procesamiento. Ejemplo de atributos lógicos (JSON normalizado, no el envoltorio de tipos de AWS CLI):
 
     {"tipo":"llamada","company_id":"empresa_a","call_id":"ID-generado-por-el-backend","fecha":"2026-12-01","version":1,"estado":"COMPLETED","categoria":"reclamo","tema":"facturación"}
