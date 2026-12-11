@@ -1,12 +1,28 @@
+variable "transcription_provider" {
+  type     = string
+  default  = "whisper"
+  nullable = false
+  validation {
+    condition     = contains(["whisper", "transcribe"], var.transcription_provider)
+    error_message = "Motor no admitido."
+  }
+}
+
 variable "model_path" {
-  type = string
+  type    = string
+  default = ""
 }
 
 variable "ffmpeg_path" {
-  type = string
+  type    = string
+  default = ""
 }
 
 locals {
+  transcribe = var.transcription_provider == "transcribe"
+  arn        = split(":", aws_dynamodb_table.llamadas.arn)
+  arn_job    = "arn:${local.arn[1]}:transcribe:${local.arn[3]}:${local.arn[4]}:transcription-job/h3-*"
+
   timeout_flujo = {
     segmentacion  = 60
     transcripcion = 120
@@ -17,45 +33,50 @@ locals {
     transcripcion = aws_sqs_queue.procesamiento["segmentos"].arn
     cierre        = aws_sqs_queue.procesamiento["cierre"].arn
   }
-  entorno_flujo = {
-    COMPANY_ID     = var.entorno_registro.COMPANY_ID
-    LOCAL_ENDPOINT = var.entorno_registro.LOCAL_ENDPOINT
-    TABLE_NAME     = aws_dynamodb_table.llamadas.name
-    AUDIO_BUCKET   = aws_s3_bucket.audio.id
-  }
+  entorno_flujo = merge({
+    TABLE_NAME   = aws_dynamodb_table.llamadas.name
+    AUDIO_BUCKET = aws_s3_bucket.audio.id
+  }, { for k, v in var.entorno_registro : k => v if k == "LOCAL_ENDPOINT" && !local.transcribe })
   funciones_flujo = {
     segmentacion = {
       handler = "backend.flujo.segmentacion"
       timeout = local.timeout_flujo.segmentacion
-      entorno = {
-        FFMPEG_PATH   = var.ffmpeg_path
-        SEGMENTOS_URL = aws_sqs_queue.procesamiento["segmentos"].url
-      }
+      entorno = merge({
+        TRANSCRIPTION_PROVIDER = var.transcription_provider
+        SEGMENTOS_URL          = aws_sqs_queue.procesamiento["segmentos"].url
+      }, local.transcribe ? {} : { FFMPEG_PATH = var.ffmpeg_path })
       permisos_dynamo = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
-      permisos = [
+      permisos = concat([
         { Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.audio.arn}/raw/*" },
-        { Action = ["s3:GetObject", "s3:PutObject"], Resource = "${aws_s3_bucket.audio.arn}/segments/*" },
         { Action = ["sqs:SendMessage"], Resource = aws_sqs_queue.procesamiento["segmentos"].arn },
-      ]
+        ], local.transcribe ? [] : [
+        { Action = ["s3:GetObject", "s3:PutObject"], Resource = "${aws_s3_bucket.audio.arn}/segments/*" },
+      ])
     }
     transcripcion = {
       handler = "backend.flujo.transcripcion"
       timeout = local.timeout_flujo.transcripcion
-      entorno = {
-        CIERRE_URL = aws_sqs_queue.procesamiento["cierre"].url
-        MODEL_PATH = var.model_path
-      }
-      permisos_dynamo = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
-      permisos = [
-        { Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.audio.arn}/segments/*" },
+      entorno = merge({
+        TRANSCRIPTION_PROVIDER = var.transcription_provider
+        CIERRE_URL             = aws_sqs_queue.procesamiento["cierre"].url
+      }, local.transcribe ? { SEGMENTOS_URL = aws_sqs_queue.procesamiento["segmentos"].url } : { MODEL_PATH = var.model_path })
+      permisos_dynamo = ["dynamodb:GetItem", "dynamodb:UpdateItem"]
+      permisos = concat([
         { Action = ["s3:GetObject", "s3:PutObject"], Resource = "${aws_s3_bucket.audio.arn}/partials/*" },
         { Action = ["sqs:SendMessage"], Resource = aws_sqs_queue.procesamiento["cierre"].arn },
-      ]
+        ], local.transcribe ? [
+        { Action = ["sqs:SendMessage"], Resource = aws_sqs_queue.procesamiento["segmentos"].arn },
+        { Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.audio.arn}/raw/*" },
+        { Action = ["s3:GetObject", "s3:PutObject"], Resource = "${aws_s3_bucket.audio.arn}/transcribe/*" },
+        { Action = ["transcribe:GetTranscriptionJob"], Resource = local.arn_job },
+        ] : [
+        { Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.audio.arn}/segments/*" },
+      ])
     }
     cierre = {
       handler         = "backend.flujo.cierre"
       timeout         = local.timeout_flujo.cierre
-      entorno         = {}
+      entorno         = { TRANSCRIPTION_PROVIDER = var.transcription_provider }
       permisos_dynamo = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
       permisos = [
         { Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.audio.arn}/partials/*" },
@@ -65,7 +86,7 @@ locals {
     consulta = {
       handler         = "backend.consulta.handler"
       timeout         = 15
-      entorno         = {}
+      entorno         = local.identidad
       permisos_dynamo = ["dynamodb:GetItem"]
       permisos        = [{ Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.audio.arn}/processed/*" }]
     }
@@ -111,6 +132,19 @@ resource "aws_iam_role_policy" "flujo" {
         },
       ],
       [for permiso in each.value.permisos : merge(permiso, { Effect = "Allow" })],
+      # StartTranscriptionJob carece de ARN de recurso. Limitar región y salida.
+      [for identidad in ["transcripcion"] : {
+        Effect   = "Allow"
+        Action   = ["transcribe:StartTranscriptionJob"]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "aws:RequestedRegion"         = local.arn[3]
+            "transcribe:OutputBucketName" = aws_s3_bucket.audio.id
+          }
+          StringLike = { "transcribe:OutputKey" = "transcribe/*" }
+        }
+      } if local.transcribe && each.key == identidad],
       [for identidad in ["transcripcion"] : {
         Effect    = "Allow"
         Action    = ["s3:ListBucket"]

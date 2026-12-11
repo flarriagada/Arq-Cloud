@@ -2,7 +2,7 @@ import io
 import json
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import quote_plus, urlsplit
 import wave
 
@@ -11,6 +11,7 @@ from botocore.exceptions import ClientError
 from moto import mock_aws
 
 from analitica.src import etl
+from backend.test_identidad import CONFIG, contexto
 from backend import consulta, flujo, registro
 from backend.resultados import ConflictoResultado, publicar_resultado
 
@@ -53,7 +54,7 @@ class FlujoTest(unittest.TestCase):
         self.segmentos = self.sqs.create_queue(QueueName="segmentos")["QueueUrl"]
         self.cierres = self.sqs.create_queue(QueueName="cierre")["QueueUrl"]
         self.enterContext(patch.dict(os.environ, dict(
-            TABLE_NAME=TABLA, AUDIO_BUCKET=BUCKET, COMPANY_ID=EMPRESA, LOCAL_ENDPOINT=LOCAL,
+            TABLE_NAME=TABLA, AUDIO_BUCKET=BUCKET, **CONFIG, LOCAL_ENDPOINT=LOCAL,
             SEGMENTOS_URL=LOCAL + urlsplit(self.segmentos).path, CIERRE_URL=LOCAL + urlsplit(self.cierres).path,
         )))
         clientes = dict(s3=self.s3, sqs=self.sqs, dynamodb=self.dynamo)
@@ -236,7 +237,7 @@ class FlujoTest(unittest.TestCase):
             self.assertEqual(flujo.segmentacion(sqs(reproceso), None)["estado"], "FAILED")
         self.assertEqual(flujo.cierre(sqs(cierre), None)["estado"], "STALE")
         self.assertEqual(flujo.segmentacion(sqs(aviso), None)["estado"], "STALE")
-        api = consulta.handler(dict(httpMethod="GET", pathParameters=dict(call_id=self.call_id)), None)
+        api = consulta.handler(dict(httpMethod="GET", requestContext=contexto("consulta"), pathParameters=dict(call_id=self.call_id)), None)
         self.assertEqual(api["statusCode"], 200)
         self.assertEqual(json.loads(api["body"]), dict(call_id=self.call_id, version=2, estado="FAILED",
                          ultima_version_valida=1, categoria="reclamo", tema="facturación",
@@ -321,6 +322,131 @@ class FlujoTest(unittest.TestCase):
                 with self.assertRaises(flujo.ErrorFlujo):
                     flujo.transcripcion(sqs(dict(segmento, **cambio)), None)
                 transcribir.assert_not_called()
+        self.assertEqual(self.mensajes(self.cierres), [])
+
+    def iniciar_remoto(self):
+        self.enterContext(patch.dict(os.environ, TRANSCRIPTION_PROVIDER="transcribe",
+                                     SEGMENTOS_URL=self.segmentos, CIERRE_URL=self.cierres))
+        os.environ.pop("LOCAL_ENDPOINT")
+        self.motor = Mock()
+        clientes = dict(s3=self.s3, dynamodb=self.dynamo, sqs=self.sqs, transcribe=self.motor)
+        self.enterContext(patch.object(registro, "cliente_rol", side_effect=clientes.__getitem__))
+        with patch.object(flujo.audio, "segmentar", side_effect=AssertionError):
+            flujo.segmentacion(sqs(self.reservar(wav(32*16000))), None)
+        mensaje, = self.mensajes(self.segmentos)
+        self.assertEqual(mensaje["event"], "INICIAR")
+        self.assertEqual(mensaje["end_ms"], 32000)
+        self.assertEqual(mensaje["key"], registro.clave_audio(EMPRESA, self.call_id))
+        self.assertEqual(self.s3.list_objects_v2(Bucket=BUCKET, Prefix="segments/")["KeyCount"], 0)
+        return mensaje
+
+    def test_transcribe_una_cola_verificar_y_cerrar(self):
+        mensaje = self.iniciar_remoto()
+        motor = self.motor
+
+        def iniciar(**job):
+            self.job = job
+            return {"TranscriptionJob": dict(job, TranscriptionJobStatus="IN_PROGRESS")}
+        motor.start_transcription_job.side_effect = iniciar
+        with patch.object(self.sqs, "send_message") as enviar:
+            self.assertEqual(flujo.transcripcion(sqs(mensaje), None)["estado"], "WAITING")
+            self.assertEqual(flujo.transcripcion(sqs(mensaje), None)["estado"], "DUPLICATE")
+            enviar.assert_called_once()
+            aviso = enviar.call_args.kwargs
+            self.assertEqual(aviso["QueueUrl"], os.environ["SEGMENTOS_URL"])
+            self.assertEqual(aviso["DelaySeconds"], 30)
+            siguiente = json.loads(aviso["MessageBody"])
+            self.assertEqual(siguiente, dict(mensaje, event="VERIFICAR", paso=1))
+            for paso in (0, True, 10, 11, "1"):
+                with self.assertRaises(flujo.ErrorFlujo):
+                    flujo.transcripcion(sqs(dict(siguiente, paso=paso)), None)
+        self.assertEqual(self.mensajes(self.cierres), [])
+        motor.get_transcription_job.return_value = {
+            "TranscriptionJob": dict(self.job, TranscriptionJobStatus="COMPLETED")}
+        salida = dict(jobName=self.job["TranscriptionJobName"], status="COMPLETED",
+                      results=dict(transcripts=[dict(transcript="Me cobraron dos veces.")]))
+        self.s3.put_object(Bucket=BUCKET, Key=self.job["OutputKey"], Body=json.dumps(salida).encode())
+        for _ in range(2):
+            flujo.transcripcion(sqs(siguiente), None)
+        motor.start_transcription_job.assert_called_once()
+        motor.get_transcription_job.assert_called_once()
+        for aviso in self.mensajes(self.cierres):
+            flujo.cierre(sqs(aviso), None)
+        self.assertEqual(self.resultado()["categoria"], "reclamo")
+        self.assertEqual(len(self.filas()), 1)
+
+    def test_transcribe_fallo_sin_publicacion(self):
+        mensaje = self.iniciar_remoto()
+        with patch.object(flujo.transcribe, "trabajo", return_value="FAILED"):
+            self.assertEqual(flujo.transcripcion(sqs(mensaje), None)["estado"], "FAILED")
+        self.assertEqual(self.estado()["motivo"], "TRANSCRIBE_FAILED")
+        self.assertEqual(self.mensajes(self.cierres), [])
+        self.assertEqual(self.filas(), [])
+
+    def test_transcribe_limite_sin_bucle(self):
+        mensaje = self.iniciar_remoto()
+        with patch.object(flujo.transcribe, "trabajo", return_value="QUEUED"), \
+                patch.object(self.sqs, "send_message") as enviar:
+            for paso, espera in enumerate(flujo.transcribe.ESPERAS, 1):
+                flujo.transcripcion(sqs(mensaje), None)
+                aviso = enviar.call_args.kwargs
+                self.assertEqual(aviso["DelaySeconds"], espera)
+                mensaje = json.loads(aviso["MessageBody"])
+                self.assertEqual(mensaje["paso"], paso)
+            self.assertEqual(flujo.transcripcion(sqs(mensaje), None)["estado"], "FAILED")
+            self.assertEqual(enviar.call_count, len(flujo.transcribe.ESPERAS))
+        self.assertEqual(self.estado()["motivo"], "TRANSCRIBE_TIMEOUT")
+        self.assertEqual(self.filas(), [])
+
+    def test_transcribe_recupera_envio_interrumpido(self):
+        mensaje = self.iniciar_remoto()
+        with patch.object(flujo.transcribe, "trabajo", return_value="IN_PROGRESS") as iniciar, \
+                patch.object(self.sqs, "send_message", side_effect=[TimeoutError(), {}]) as enviar:
+            with self.assertRaises(TimeoutError):
+                flujo.transcripcion(sqs(mensaje), None)
+            self.assertEqual(flujo.transcripcion(sqs(mensaje), None)["estado"], "WAITING")
+            iniciar.assert_called_once()
+            self.assertEqual(enviar.call_args_list[0], enviar.call_args_list[1])
+            self.assertEqual(flujo.transcripcion(sqs(mensaje), None)["estado"], "DUPLICATE")
+            self.assertEqual(enviar.call_count, 2)
+
+    def test_transcribe_decision_terminal_no_retrocede(self):
+        mensaje = self.iniciar_remoto()
+        llamada = flujo.identidad(mensaje)
+        servicios = flujo.Flujo("CIERRE_URL")
+        previo = servicios.leer(llamada, llamada.segmento(0))
+        salida = llamada.objeto("transcribe", "resultado.json")
+        nombre = flujo.transcribe.nombre_trabajo(BUCKET, salida)
+        datos = dict(jobName=nombre, status="COMPLETED", results=dict(transcripts=[dict(transcript="Hola")]))
+        self.s3.put_object(Bucket=BUCKET, Key=salida, Body=json.dumps(datos).encode())
+        with patch.object(flujo.transcribe, "trabajo", side_effect=["COMPLETED", "IN_PROGRESS"]):
+            self.assertEqual(flujo.avanzar_transcribe(servicios, llamada, previo, mensaje, 0, {}),
+                             (None, "Hola"))
+            # Otro consumidor había recibido la misma versión antes de terminar el primero.
+            previo["limite"] = 0
+            self.assertEqual(flujo.avanzar_transcribe(servicios, llamada, previo, mensaje, 0, {}),
+                             ("DUPLICATE", None))
+        self.assertEqual(self.estado()["estado"], "TRANSCRIBING")
+        flujo.transcripcion(sqs(mensaje), None)
+        flujo.cierre(sqs(self.mensajes(self.cierres)[0]), None)
+        self.assertEqual(self.estado()["estado"], "COMPLETED")
+
+    def test_transcribe_conflicto_recupera_solo_el_trabajo_propio(self):
+        mensaje = self.iniciar_remoto()
+        salida = flujo.identidad(mensaje).objeto("transcribe", "resultado.json")
+        nombre = flujo.transcribe.nombre_trabajo(BUCKET, salida)
+        self.motor.start_transcription_job.side_effect = ClientError(
+            dict(Error=dict(Code="ConflictException")), "StartTranscriptionJob")
+        job = dict(TranscriptionJobName=nombre, LanguageCode="es-US", TranscriptionJobStatus="COMPLETED",
+                   Media=dict(MediaFileUri="s3://otro/otro.wav"))
+        self.motor.get_transcription_job.return_value = {"TranscriptionJob": job}
+        with self.assertRaises(flujo.transcribe.TrabajoInvalido):
+            flujo.transcripcion(sqs(mensaje), None)
+        job["Media"]["MediaFileUri"] = f"s3://{BUCKET}/{mensaje['key']}"
+        self.s3.put_object(Bucket=BUCKET, Key=salida, Body=b'{"jobName":"otro"}')
+        with self.assertRaises(flujo.transcribe.TrabajoInvalido):
+            flujo.transcripcion(sqs(mensaje), None)
+        self.motor.get_transcription_job.assert_called_with(TranscriptionJobName=nombre)
         self.assertEqual(self.mensajes(self.cierres), [])
 
 

@@ -5,10 +5,12 @@ resource "aws_api_gateway_resource" "consulta" {
 }
 
 resource "aws_api_gateway_method" "consultar" {
-  rest_api_id   = aws_api_gateway_rest_api.llamadas.id
-  resource_id   = aws_api_gateway_resource.consulta.id
-  http_method   = "GET"
-  authorization = "NONE"
+  rest_api_id          = aws_api_gateway_rest_api.llamadas.id
+  resource_id          = aws_api_gateway_resource.consulta.id
+  http_method          = "GET"
+  authorization        = "COGNITO_USER_POOLS"
+  authorizer_id        = aws_api_gateway_authorizer.usuarios.id
+  authorization_scopes = ["aws.cognito.signin.user.admin"]
   request_parameters = {
     "method.request.path.call_id" = true
   }

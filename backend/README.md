@@ -3,7 +3,19 @@
 `resultados.publicar_resultado` implementa el contrato de
 [TRASPASO.md](../analitica/docs/TRASPASO.md). Se invoca al terminar el procesamiento;
 no implementa transcripción, recepción de audios, autenticación ni una Lambda.
-La ingesta vive en [registro.py](registro.py), los consumidores en [flujo.py](flujo.py), el audio en [audio.py](audio.py) y la consulta en [consulta.py](consulta.py). La autenticación multiempresa corresponde a E3. Ver [demo local](../README.md).
+La ingesta vive en [registro.py](registro.py), los consumidores en [flujo.py](flujo.py), el audio en [audio.py](audio.py) y la consulta en [consulta.py](consulta.py). La autorización multiempresa vive en [identidad.py](identidad.py). Ver [demo local](../README.md).
+
+## Identidad y aislamiento
+
+API Gateway REST verifica el JWT con el autorizador del grupo de usuarios de Cognito. Las funciones solo admiten el contexto de autorización que inyecta Gateway. Es importante restringir los permisos de invocación directa de registro y consulta, ya que un principal con permiso para invocar la función puede fabricar un evento. Las dos funciones comprueban emisor, uso de access token, tiempos, cliente y scope contra la configuración de Terraform.
+
+- POST usa un cliente confidencial distinto por empresa mediante `client_credentials`. El scope es `llamadas/carga`. El cliente determina la empresa y la URL firmada queda restringida al objeto reservado.
+- GET usa el cliente de lectura, un usuario autenticado y un solo grupo `supervisor_empresa_a` o `supervisor_empresa_b`. La identidad determina la partición. El scope `aws.cognito.signin.user.admin` corresponde al token de usuario emitido por `InitiateAuth`. Por sí solo no basta para conceder acceso a resultados. Los grupos de analistas siguen la misma convención si se habilitan.
+- La ausencia de autorización impide acceder a DynamoDB y S3. Un ID de otra empresa devuelve la misma respuesta 404 que uno inexistente. El cuerpo y los parámetros de consulta nunca seleccionan una empresa.
+
+Los comandos de ensayo son herramientas del operador del emulador. `--empresa` selecciona las credenciales de prueba que el operador obtiene localmente. Los scripts crean supervisores temporales y los eliminan al terminar. No distribuir estos comandos con permisos administrativos a los clientes. No publicar estados Terraform, secretos de cliente, tokens ni URLs de carga.
+
+Tras el despliegue local, ejecutar `python scripts/acceso.py` desde la raíz. Se registran dos audios sintéticos con la misma clave y día 2025-01-15. Se prueban firma alterada, token ausente, cliente ajeno, roles cruzados, intentos de elegir empresa y consultas cruzadas. El operador publica y comprueba las dos particiones de Parquet. `python -m unittest backend.test_identidad` cubre también claims vencidos y futuros. La validación en AWS real queda para E4.
 
 ## Conectar al procesamiento
 

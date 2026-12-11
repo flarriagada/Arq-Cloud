@@ -1,7 +1,7 @@
 # Arq-Cloud · Especificación de implementación del hito 3
 
 **Versión 1 · 11 de diciembre de 2026 · Base revisada `9710ac2`**
-**Etapa actual** — E2 verificada en local, a la espera de feedback del equipo. Ver el registro de entregas al final del archivo antes de continuar.
+**Etapa actual** — E3 verificada en local, a la espera de feedback del equipo. Ver el registro de entregas al final del archivo antes de continuar.
 
 ## 1. Cómo usar este archivo
 
@@ -11,7 +11,7 @@ La unidad de entrega es una capacidad observable de extremo a extremo. Cada etap
 |---|---|---|
 | E1 · Ingesta | Una petición registra la llamada y un PUT real genera un mensaje en la cola | Verificada en local |
 | E2 · Procesamiento | Una grabación en español cambia la consulta SQL exactamente una vez | Integración verificada en Ministack |
-| E3 · Seguridad y ensayo | Dos empresas aisladas, recuperación de errores y demo local reproducible | IAM parcial de analítica |
+| E3 · Seguridad y ensayo | Dos empresas aisladas, recuperación de errores y demo local reproducible | Verificada en local |
 | E4 · AWS y examen | Mismo recorrido en AWS, costos revisados y evidencia de limpieza | Sin ejecución acreditada |
 
 **Reglas de trabajo**
@@ -26,7 +26,7 @@ La unidad de entrega es una capacidad observable de extremo a extremo. Cada etap
 
 - **Pauta del curso** — TICS400_Proyecto-2.pdf, pp. 2–5. Hito 3, 40 % del curso. Repositorio Git y demo técnica de 20 minutos el día del examen con defensa. Cinco capas obligatorias, infraestructura local declarativa en Terraform, apply en vivo, ejecución en nube, transacción completa y consulta sobre datos nuevos.
 - **Diseño del equipo** — P2 Arquitectura Cloud.pdf, láminas 3–6, 8 y 10–15. AWS, procesamiento post-llamada, Lambda por segmentos, Whisper, reglas por empresa, recuperación e identidad. Las pruebas aisladas del hito 2 sirven de antecedente. Las dos presentaciones originales pueden estar fuera del repositorio.
-- **Acuerdos de desarrollo** — cuatro etapas, AWS al final, agentes Sol, revisión independiente y feedback por etapa. Mantener Whisper local al proceso de cómputo. No sustituirlo por Amazon Transcribe. No se solicita frontend.
+- **Acuerdos de desarrollo** — cuatro etapas, AWS al final, agentes Sol, revisión independiente y feedback por etapa. Mantener Whisper en local. En AWS procesar la llamada completa con Amazon Transcribe y reutilizar la cola de segmentos para INICIAR y VERIFICAR, sin EventBridge. No se solicita frontend.
 - **Decisiones propuestas en esta versión** — rutas, formatos iniciales, límites, disposición de módulos y nombres de colas. Se pueden ajustar con pruebas y justificación. Registrar diferencias con el diseño presentado. La pauta no exige un servicio concreto para cada capa.
 
 ## 2. Base reutilizable y límites de propiedad
@@ -45,7 +45,9 @@ Conservar las raíces aisladas de [ensayo y AWS](analitica/infra/LEEME.md). No a
 
 ## 3. Contratos compartidos
 
-### 3.1 Recorrido y responsabilidades
+### 3.1 Recorrido local y responsabilidades
+
+La variante gestionada de E4 se describe en el [contrato de motores](docs/ENSAYO-E3.md).
 
 ```text
 Cliente → API Gateway → registro Lambda → DynamoDB + URL firmada
@@ -61,7 +63,7 @@ Cada cola de trabajo tiene su propia DLQ. Los mensajes llevan referencias. El au
 ### 3.2 API propuesta
 
 - `POST /llamadas` con cabecera `Idempotency-Key` y cuerpo como el siguiente. Para la primera demostración usar WAV PCM mono de 16 kHz en español. Tamaño inicial máximo de 20 MiB y duración máxima de 5 minutos. Validar el formato real al recibir el objeto. Los límites se ajustan tras medir E2.
-- Resolver la empresa y el rol desde el contexto validado de la solicitud. Hasta E3 usar una identidad fija de prueba configurada exclusivamente en el entorno local. Rechazar campos de identidad, versión, ruta o estado enviados por el cliente. Una fecha con hora requiere zona. Normalizar a día UTC mediante el publicador.
+- Resolver la empresa y el rol desde el contexto validado de la solicitud. Usar el contexto de Cognito validado por API Gateway. Rechazar campos de identidad, versión, ruta o estado enviados por el cliente. Una fecha con hora requiere zona. Normalizar a día UTC mediante el publicador.
 - Asignar un UUID global, guardar la asociación entre empresa, clave de idempotencia, huella de la solicitud y llamada mediante condición atómica. Repetir la misma solicitud devuelve el mismo ID. Otra carga con la misma clave y contenido contradictorio devuelve 409. No registrar el valor de la URL en logs.
 
 ```json
@@ -176,11 +178,11 @@ Todo registro auxiliar debe tener un `tipo` explícito distinto de `llamada`. El
 
 **Entrada** — E2 aceptada y dos empresas ficticias con datos diferenciables.
 
-- [ ] **E3.1 · Autenticar.** Incorporar Cognito y autorización JWT en API Gateway según las capacidades comprobadas de Ministack. Distinguir cliente M2M de carga y usuario supervisor/analista de consulta. Verificar firma, emisor, destinatario o cliente, vigencia y permisos. Vincular identidad validada a empresa y rol mediante configuración confiable. Retirar el acceso fijo de E1 del recorrido integrado. Si falta soporte, aislar y probar un sustituto local explícito y dejar pendiente la validación real en E4.
-- [ ] **E3.2 · Autorizar.** La carga solo registra y firma objetos de su empresa. La consulta obtiene registros por la empresa del actor, con campos permitidos. Mantener la consulta SQL global como operación interna. No dar credenciales del operador a clientes. El filtro SQL de empresa por sí solo no constituye autorización.
-- [ ] **E3.3 · Auditar IAM declarativo.** Separar roles conforme a la matriz inferior, revisar políticas de confianza, permisos de invocación, recursos y prefijos. Evitar acciones globales y recursos sin acotar. Justificar por escrito excepciones inevitables. Verificar que el simulador realmente aplica cada denegación antes de atribuírsela a IAM.
-- [ ] **E3.4 · Probar recuperación.** Forzar un fallo transitorio y otro persistente en datos de prueba. Verificar reintento, llegada a DLQ, alerta observable, diagnóstico, reenvío controlado y reconciliación. Evitar que se publique una llamada incompleta. Repetir con dos cierres concurrentes.
-- [ ] **E3.5 · Ensayar desde cero.** Preparar instrucciones de una sola sesión, pruebas automatizadas y guion de demo local con tiempos medidos. Mostrar qué es emulación, qué se ejecuta directamente en Python y qué queda para AWS. Registrar brechas reales del diagrama como decisiones pendientes o justificadas.
+- [x] **E3.1 · Autenticar.** Incorporar Cognito y autorización JWT en API Gateway según las capacidades comprobadas de Ministack. Distinguir cliente M2M de carga y usuario supervisor/analista de consulta. Verificar firma, emisor, destinatario o cliente, vigencia y permisos. Vincular identidad validada a empresa y rol mediante configuración confiable. Retirar el acceso fijo de E1 del recorrido integrado. Si falta soporte, aislar y probar un sustituto local explícito y dejar pendiente la validación real en E4.
+- [x] **E3.2 · Autorizar.** La carga solo registra y firma objetos de su empresa. La consulta obtiene registros por la empresa del actor, con campos permitidos. Mantener la consulta SQL global como operación interna. No dar credenciales del operador a clientes. El filtro SQL de empresa por sí solo no constituye autorización.
+- [x] **E3.3 · Auditar IAM declarativo.** Separar roles conforme a la matriz inferior, revisar políticas de confianza, permisos de invocación, recursos y prefijos. Evitar acciones globales y recursos sin acotar. Justificar por escrito excepciones inevitables. Verificar que el simulador realmente aplica cada denegación antes de atribuírsela a IAM.
+- [x] **E3.4 · Probar recuperación.** Forzar un fallo transitorio y otro persistente en datos de prueba. Verificar reintento, llegada a DLQ, alerta observable, diagnóstico, reenvío controlado y reconciliación. Evitar que se publique una llamada incompleta. Repetir con dos cierres concurrentes.
+- [x] **E3.5 · Ensayar desde cero.** Preparar instrucciones de una sola sesión, pruebas automatizadas y guion de demo local con tiempos medidos. Mostrar qué es emulación, qué se ejecuta directamente en Python y qué queda para AWS. Registrar brechas reales del diagrama como decisiones pendientes o justificadas.
 
 | Identidad | Acceso previsto |
 |---|---|
@@ -209,7 +211,7 @@ Añadir únicamente los permisos de logs, cola y cifrado necesarios para cada ro
 **Entrada** — E3 aceptada, alcance de nube y presupuesto acordados. La simulación local debe seguir funcionando independientemente.
 
 - [ ] **E4.1 · Preparar el despliegue.** Usar raíz y estado separados. Verificar identidad y región con boto3 y cuenta permitida en Terraform. Rechazar credenciales ficticias y endpoints de emulación. Revisar el plan antes de aplicar. Estimar con tarifas vigentes y mediciones de E2, incluyendo logs, ECR, almacenamiento, autenticación, Glue, consultas y red. Una alerta de presupuesto no limita automáticamente el gasto.
-- [ ] **E4.2 · Construir y desplegar.** Crear ECR, publicar la imagen compatible con la arquitectura elegida y referenciar su digest. Automatizar el orden repositorio → imagen → funciones. Aprovisionar los módulos comunes y conectar analítica con `servicios_gestionados=true`. Verificar bloqueo público, cifrado, retención de logs, disparadores y roles. Probar la configuración real de Cognito, IAM, reintentos y DLQ.
+- [ ] **E4.2 · Construir y desplegar.** Empaquetar handlers ZIP y preparar el dominio OAuth de Cognito. Validar acceso a Transcribe por rol de ejecución. Aprovisionar los módulos comunes y conectar analítica con `servicios_gestionados=true`. Verificar bloqueo público, cifrado, retención de logs, disparadores y roles. Probar la configuración real de Cognito, IAM, reintentos y DLQ.
 - [ ] **E4.3 · Ejecutar B9 en AWS.** Registrar empresa y día, ejecutar Glue y consulta inicial, cargar una grabación nueva y seguirla por ID. Esperar cierre, ejecutar Glue nuevamente y consultar con Athena. Guardar ID de ejecución del job, ID de consulta y resultados saneados. Diferenciar tabla de DynamoDB de tabla del catálogo. Repetir controles de acceso antes de dar por validada la seguridad.
 - [ ] **E4.4 · Preparar entrega.** README con instalación, comandos, variables sin secretos, diagrama final, diferencias justificadas, costos medidos o estimados claramente separados, preguntas de defensa y evidencia por ambiente. Comprobar que funciona desde un checkout limpio. No subir estados Terraform, planes, tokens ni grabaciones privadas a Git.
 - [ ] **E4.5 · Cerrar costos.** Identificar recursos propios con etiquetas y estado. Revisar el plan de destrucción y acordar momento de limpieza con el equipo. Los buckets tienen protección contra vaciado implícito. Tratar objetos, versiones e imágenes de prueba de forma explícita sin tocar datos ajenos. Destruir el despliegue acordado y verificar inventario residual, logs, imágenes, IP y red. Distinguir recursos conservados a propósito de los pendientes de limpiar.
@@ -257,7 +259,7 @@ python operacion/demostrar.py --modo ministack --endpoint "$ENDPOINT" --tabla-or
 | SQL local | Glue y Athena en el diseño AWS | SQLite sobre Parquet en Ministack. Mostrar explícitamente el motor. Glue y Athena reales en E4 |
 | Red | VPC, subredes y endpoints | Comparar en E3 la topología original con Lambda sin VPC propia. Decidir según conectividad y costo antes de aplicar en E4 |
 | Tablero | QuickSight | La consulta SQL cubre el requisito analítico. Decidir con el equipo si conservar el tablero antes de activar un servicio de pago |
-| Modelo | Whisper por segmentos | Probar CPU, tiempos y límites antes de fijar modelo o infraestructura. Conservar el procesamiento por eventos |
+| Modelo | Whisper por segmentos | Whisper en CPU local. Amazon Transcribe en AWS, con verificaciones mediante SQS |
 
 ## 6. Coordinación de agentes y revisión adversarial
 
@@ -295,8 +297,8 @@ Para retomar el proyecto localizar la primera etapa sin aceptar. Si está espera
 | Etapa | Estado | Evidencia / revisión | Decisión del equipo |
 |---|---|---|---|
 | E1 | Verificada localmente | A1–A4 aprobadas, revisión independiente realizada | Equipo indicó seguir a E2 |
-| E2 | Verificada localmente | B1–B9, revisión independiente y regresiones | Esperando feedback |
-| E3 | Por iniciar | C1–C5 pendientes | Pendiente |
+| E2 | Verificada localmente | B1–B9, revisión independiente y regresiones | Equipo indicó seguir a E3 |
+| E3 | Verificada localmente | [C1–C5 y revisión](docs/ENSAYO-E3.md) | Esperando feedback |
 | E4 | Reservada para el final | D1–D4 pendientes | Pendiente |
 
 Copiar esta ficha al cerrar cada etapa o registrar un bloqueo relevante.
@@ -339,3 +341,9 @@ Próxima tarea habilitada
 - B9 — comando `python scripts/demo.py --audio infra/ministack/build/varios.wav --esperar-reclamo`. ID `4f9a3fd5-39fd-4db6-bd50-8a2c8d008e67`, tema facturación, frase «cobraron dos veces» detectada 5 veces. SQLite sobre Parquet pasó de 3 llamadas y 2 reclamos a 4 y 3. Tras reentrega se mantuvieron 4 y 3 con el ID una vez y versión 1. Los valores son específicos de esa ejecución.
 - Revisión independiente Sol — se corrigió la deriva de relojes en cortes y la pérdida de palabras cuando ambos lados reconocían una frase anterior. Se probaron ±20 ms, «Su saldo vence» y repeticiones legítimas. B9 revisa mensajes invisibles, DLQ, igualdad de GET y SQL. Se corrigió la colisión S3 de distinto tamaño. El rol incluye lectura acotada al prefijo de parciales. El comportamiento ante objetos ausentes debe verificarse con IAM efectivo en E3 y AWS en E4.
 - Límites — identidad local fija, SDK de prueba, sin aislamiento efectivo acreditado. En E3 falta conciliar fallos persistentes que agoten reintentos y alertar por DLQ. Hasta entonces un fallo persistente puede dejar el intento en estado intermedio. La versión anterior sigue disponible. Esperar la decisión del equipo antes de E3.
+
+### E3 · Resultado del ensayo y cambio de motor
+
+- Verificados C1–C5 con dos empresas, JWT, denegaciones, DLQ, cierres concurrentes, B9 y estado nuevo de Terraform. Ver [guion y límites](docs/ENSAYO-E3.md), [IAM](infra/IAM.md) y [recuperación](docs/RECUPERACION.md).
+- Revisión adversarial de la cola compartida. Se corrigieron el salto de verificaciones y la carrera entre éxito y vencimiento. Se añadieron pruebas de ambos casos, de envío interrumpido y de conflicto de trabajo. El revisor confirmó las correcciones.
+- El equipo autorizó cambiar el motor en AWS. La implementación de la ruta gestionada se validó con dobles de prueba y planes simulados. No se desplegó en AWS. El acceso real, la calidad de Transcribe y el costo siguen pendientes de E4.

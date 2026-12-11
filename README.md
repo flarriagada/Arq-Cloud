@@ -4,9 +4,13 @@
 
 [Preparar la cuenta AWS sin desplegar](docs/PREPARAR-AWS.md)
 
-## E2 · De una grabación a la consulta SQL en Ministack
+## E3 · Llamadas autenticadas en Ministack
 
-El POST de API Gateway invoca Lambda, reserva la llamada en DynamoDB y entrega una URL temporal. El cliente hace PUT a S3 y la notificación de `raw/` llega a SQS. Tres funciones Lambda consumen las colas de ingesta, segmentos y cierre. FFmpeg detecta pausas y faster-whisper transcribe en CPU. El cierre clasifica y publica el resultado en DynamoDB. Un operador lanza el ETL por lotes y consulta el Parquet con SQLite. La identidad local fija es `empresa_a` hasta incorporar autenticación en E3. Usar solo audios sintéticos o propios sin datos personales.
+[Guion de una sesión y resultados](docs/ENSAYO-E3.md) · [Permisos IAM](infra/IAM.md) · [Recuperación](docs/RECUPERACION.md)
+
+Para repetir C1–C4 con el entorno local actualizado y el reclamo sintético preparado, ejecutar `python scripts/ensayo_e3.py`. Si vienes de E2, repetir plan y apply antes del ensayo para incorporar Cognito y los nuevos handlers. C5 se realiza con un servidor y estado nuevos según el guion.
+
+El POST de API Gateway invoca Lambda, reserva la llamada en DynamoDB y entrega una URL temporal. El cliente hace PUT a S3 y la notificación de `raw/` llega a SQS. Tres funciones Lambda consumen las colas de ingesta, segmentos y cierre. FFmpeg detecta pausas y faster-whisper transcribe en CPU. El cierre clasifica y publica el resultado en DynamoDB. Un operador lanza el ETL por lotes y consulta el Parquet con SQLite. Cognito y API Gateway validan el acceso. Cada empresa usa su propio cliente de carga y sus supervisores solo pueden leer resultados de esa empresa. Los comandos de demo admiten `--empresa empresa_b` y usan `empresa_a` por defecto. Usar solo audios sintéticos o propios sin datos personales.
 
 ### 1. Preparar el proyecto
 
@@ -38,10 +42,10 @@ python scripts/local.py output
 python scripts/local.py plan
 ```
 
-El script empaqueta los handlers y el código del ETL en `infra/ministack/build/registro.zip` y ejecuta Terraform en `infra/ministack`. Revisar el plan y escribir `yes` en apply. Los nombres llevan el prefijo `h3-integrado`. El primer apply crea la tabla, dos buckets, tres colas con sus DLQ, API, cinco funciones Lambda, permisos y notificaciones. El segundo plan comprueba la estabilidad del despliegue. No usar las raíces de ensayo de analítica para gestionar estos recursos.
+El script empaqueta los handlers y el código del ETL en `infra/ministack/build/registro.zip` y ejecuta Terraform en `infra/ministack`. Revisar el plan y escribir `yes` en apply. Los nombres llevan el prefijo `h3-integrado`. El primer apply crea la tabla, dos buckets, tres colas con sus DLQ, API, cinco funciones Lambda, Cognito, autorizador, permisos y notificaciones. El segundo plan comprueba la estabilidad del despliegue. No usar las raíces de ensayo de analítica para gestionar estos recursos.
 
 El cliente usa las salidas `api_url`, `audio_bucket`, `ingest_queue_url` y `source_table`. También se exponen `consulta_url`, `ingest_dlq_url` y `analytics_bucket`. La URL de acceso del host y la de Lambda coinciden con el ejecutor local. Si se cambia el puerto, pasar el mismo `--endpoint http://127.0.0.1:PUERTO` a todos los comandos.
-El ZIP local utiliza el intérprete de la .venv del simulador, los pesos y el ejecutable de FFmpeg del host. La imagen Linux para ECR se prepara en E4.
+El ZIP local utiliza el intérprete de la .venv del simulador, los pesos y el ejecutable de FFmpeg del host. El módulo común también admite Amazon Transcribe en E4 con una sola cola para iniciar y verificar cada trabajo.
 
 ### 3. Demostrar las cinco capas
 
@@ -64,15 +68,39 @@ Para seguir una llamada ya registrada: `python scripts/demo.py --estado UUID`. E
 
 **Cómo se unen los segmentos.** Cerca del límite se busca una pausa. Cada ventana incorpora hasta dos segundos anteriores y dos posteriores al intervalo central sin exceder 30 segundos. El manifiesto fija límites en muestras a 16 kHz. El cierre compara términos y posiciones de las palabras vecinas al corte, conserva las repeticiones reales y corrige pequeñas diferencias de tiempo entre ambos lados. El reconocimiento es aproximado y puede equivocarse.
 
+**Detección de voz.** Antes de transcribir cada ventana, Silero VAD filtra tramos sin voz con pausas de al menos 650 ms y deja 250 ms de margen. Whisper restaura las marcas en el audio original. La penalización de repetición es 1,1 y se bloquean secuencias repetidas de seis tokens en la decodificación de cada ventana. Esto puede omitir repeticiones reales. La música de espera con voces puede pasar el filtro.
+
+#### Comparar una llamada con una referencia local
+
+Desde la raíz, con el entorno activo, preparar Base con `python scripts/modelo.py`. Para probar también Small y Medium, descargar una vez sus revisiones fijas a la caché de Hugging Face (unos 2 GB entre ambos). Este paso solo descarga pesos y archivos de configuración.
+
+```sh
+python -c "from scripts.validar_audio import pesos; pesos('small', descargar=True); pesos('medium', descargar=True)"
+```
+
+Usar archivos locales de confianza fuera de Git. El DOCX debe tener un párrafo `ES Transcription` y marcas `HH:MM:SS` seguidas cada una por un párrafo de texto. Ejecutar cada modelo en un proceso nuevo para medir su propio pico de memoria.
+
+```sh
+python -m scripts.validar_audio llamada.mp3 referencia.docx --modelo base
+python -m scripts.validar_audio llamada.mp3 referencia.docx --modelo small
+python -m scripts.validar_audio llamada.mp3 referencia.docx --modelo medium
+python -m unittest scripts.test_validar_audio
+```
+
+La evaluación funciona sin conexión y solo imprime métricas y etiquetas de los catálogos. El audio se convierte en memoria en bloques de cuatro minutos antes de segmentar y añadir contexto entre todos los segmentos. Esto permite evaluar llamadas largas localmente. La API mantiene sus límites de formato, duración y tamaño. La selección de modelo solo afecta al ensayo.
+
+El WER divide las sustituciones, omisiones e inserciones por el total de palabras de referencia. Puede superar el 100 %. Se ignoran puntuación, mayúsculas y tildes, se conserva la ñ y se distinguen cifras de números escritos con palabras. El tiempo incluye conversión, segmentación, carga del modelo y reconocimiento. El pico de memoria corresponde al proceso Python en macOS o Linux. Las etiquetas se muestran en orden de categoría y tema. Dos resultados indeterminados indican falta de cobertura, sin confirmar que la clasificación sea correcta.
+
 ### 4. Pruebas complementarias
 
 ```sh
 python scripts/ingesta.py --verificar
 python -m unittest discover -s tests/integracion -v
+python -m unittest scripts.test_recuperacion scripts.test_validar_audio
 python -m unittest discover -s backend -p "test_*.py" -v
 ```
 
-La primera orden genera un WAV en memoria, repite el registro para comprobar el ID, carga el archivo y compara bytes y metadatos. Inspecciona el evento con la API local de Ministack sin consumir mensajes o verifica el avance de la llamada si Lambda ya lo recibió. También intenta una sobrescritura, carga un objeto de prueba fuera de `raw/` para verificar el filtro y comprueba respuestas 400, 403, 409, 412, 413 y 415. Cada ejecución usa una clave de idempotencia nueva y deja datos en el simulador. Las otras dos órdenes comprueban el aislamiento del entorno y el backend con Moto.
+La primera orden genera un WAV en memoria, repite el registro para comprobar el ID, carga el archivo y compara bytes y metadatos. Inspecciona el evento con la API local de Ministack sin consumir mensajes o verifica el avance de la llamada si Lambda ya lo recibió. También intenta una sobrescritura, carga un objeto de prueba fuera de `raw/` para verificar el filtro y comprueba respuestas 400, 403, 409, 412, 413 y 415. Cada ejecución usa una clave de idempotencia nueva y deja datos en el simulador. Las otras órdenes comprueban el aislamiento del entorno y el backend con Moto.
 
 Para una carga individual usar `python scripts/ingesta.py --audio ruta.wav`. La URL firmada dura 300 segundos. No compartirla ni guardar los logs completos del simulador. El registro valida metadatos. La función de segmentación valida el contenido y la duración al recibir la carga.
 

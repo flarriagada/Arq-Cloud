@@ -27,3 +27,15 @@ output "source_table" {
 output "analytics_bucket" {
   value = module.analitica.analytics_bucket
 }
+
+output "pool_id" {
+  value = module.llamadas.pool_id
+}
+
+output "lectura_client_id" {
+  value = module.llamadas.lectura_client_id
+}
+
+output "carga_client_ids" {
+  value = module.llamadas.carga_client_ids
+}

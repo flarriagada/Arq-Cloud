@@ -88,3 +88,15 @@ class AudioTest(unittest.TestCase):
 
     def test_silencio_sin_alucinaciones(self):
         self.assertEqual(transcribir(wav(bytes(HZ * 2))), "")
+
+    @patch("backend.audio.modelo")
+    def test_ventana_sin_voz_no_genera_marcas(self, modelo):
+        modelo.return_value.transcribe.return_value = (iter(()), None)
+        marcas = []
+        self.assertEqual(transcribir(wav(b"\x01\x00" * HZ), palabras=marcas), "")
+        self.assertEqual(marcas, [])
+        opciones = modelo.return_value.transcribe.call_args.kwargs
+        self.assertTrue(opciones["vad_filter"])
+        self.assertTrue(opciones["word_timestamps"])
+        self.assertGreater(opciones["repetition_penalty"], 1)
+        self.assertGreater(opciones["no_repeat_ngram_size"], 0)

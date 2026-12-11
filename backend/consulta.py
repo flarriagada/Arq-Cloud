@@ -9,13 +9,16 @@ from time import monotonic
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+from backend.identidad import AccesoDenegado, empresa_autorizada
+
 from analitica.src.etl import fila_valida
-from backend.registro import HOSTS_LAMBDA, cliente_local, endpoint, leer, objeto_json, respuesta
+from backend.registro import HOSTS_LAMBDA, cliente_local, cliente_rol, endpoint, leer, objeto_json, respuesta
 
 
 ESTADOS = {"AWAITING_UPLOAD", "SEGMENTING", "TRANSCRIBING", "ANALYZING", "COMPLETED", "FAILED"}
 MOTIVOS_SEGUROS = {
     "LONGITUD_INVALIDA", "TIPO_AUDIO_INVALIDO", "WAV_INVALIDO", "DURACION_EXCEDIDA",
+    "TRANSCRIBE_FAILED", "TRANSCRIBE_TIMEOUT",
     "FORMATO_INVALIDO", "WAV_TRUNCADO", "TAMANO_INVALIDO",
 }
 PATRON_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -56,16 +59,23 @@ def consultar(event):
     if not isinstance(call_id, str) or not re.fullmatch(PATRON_UUID, call_id):
         return respuesta(400, {"error": "Se requiere un call_id válido."})
     try:
-        tabla, bucket, empresa = (os.environ[nombre] for nombre in
-                                 ("TABLE_NAME", "AUDIO_BUCKET", "COMPANY_ID"))
-        local = endpoint("LOCAL_ENDPOINT", HOSTS_LAMBDA)
+        empresa = empresa_autorizada(event, "consulta")
+        tabla, bucket = os.environ["TABLE_NAME"], os.environ["AUDIO_BUCKET"]
+        if os.getenv("TRANSCRIPTION_PROVIDER") == "transcribe":
+            cliente = cliente_rol
+        else:
+            local = endpoint("LOCAL_ENDPOINT", HOSTS_LAMBDA)
+            def cliente(servicio):
+                return cliente_local(servicio, local)
         if not tabla or not bucket or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", empresa):
             raise ValueError("Configuración local inválida.")
+    except AccesoDenegado as error:
+        return respuesta(error.estado, {"error": str(error)})
     except (KeyError, ValueError):
         return respuesta(500, {"error": "Configuración local inválida."})
 
     try:
-        dynamo = cliente_local("dynamodb", local)
+        dynamo = cliente("dynamodb")
         control = leer(dynamo, tabla, empresa, f"CONTROL#{call_id}")
         if control is None:
             return respuesta(404, {"error": "Llamada no encontrada."})
@@ -84,7 +94,7 @@ def consultar(event):
         if estado == "FAILED" and isinstance(motivo, str) and motivo in MOTIVOS_SEGUROS:
             datos["motivo"] = motivo
         if ultima is not None:
-            s3 = cliente_local("s3", local)
+            s3 = cliente("s3")
             datos.update(campos_publicos(s3, bucket, empresa, call_id, control["fecha"], ultima))
         return respuesta(200, datos)
     except (KeyError, TypeError, ValueError, RecursionError):

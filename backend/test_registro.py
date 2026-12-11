@@ -11,6 +11,7 @@ import boto3
 from botocore.exceptions import ClientError
 from moto import mock_aws
 
+from backend.test_identidad import CONFIG, contexto
 from backend import registro
 
 
@@ -20,7 +21,7 @@ class RegistroTest(unittest.TestCase):
         self.entorno = {
             "TABLE_NAME": "registro",
             "AUDIO_BUCKET": "audio-local",
-            "COMPANY_ID": "empresa_a",
+            **CONFIG,
             "LOCAL_ENDPOINT": "http://host.docker.internal:4566",
             "PUBLIC_ENDPOINT": "http://127.0.0.1:4566",
             "AWS_REGION": "us-east-1",
@@ -54,7 +55,7 @@ class RegistroTest(unittest.TestCase):
         metadatos = dict(content_type="audio/wav", bytes=320044,
                          fecha_llamada="2026-12-11T23:30:00-03:00")
         metadatos.update(cambios)
-        return dict(httpMethod="POST", headers={"IDEMPOTENCY-Key": "prueba-123"},
+        return dict(httpMethod="POST", requestContext=contexto("carga"), headers={"IDEMPOTENCY-Key": "prueba-123"},
                     body=json.dumps(metadatos, allow_nan=False))
 
     def enviar(self, evento):
@@ -134,8 +135,7 @@ class RegistroTest(unittest.TestCase):
 
     def test_misma_clave_de_otra_empresa(self):
         _, primera = self.enviar(self.evento())
-        with patch.dict(os.environ, {"COMPANY_ID": "empresa_b"}):
-            estado, segunda = self.enviar(self.evento())
+        estado, segunda = self.enviar(dict(self.evento(), requestContext=contexto("carga", "empresa_b")))
         self.assertEqual(estado, 202)
         self.assertNotEqual(segunda["call_id"], primera["call_id"])
         self.assertIn("/raw/empresa_b/", urlsplit(segunda["upload_url"]).path)
@@ -208,7 +208,7 @@ class RegistroTest(unittest.TestCase):
             {"LOCAL_ENDPOINT": "http://localhost:4566/ruta"},
             {"LOCAL_ENDPOINT": "http://localhost:65536"},
             {"LOCAL_ENDPOINT": ""},
-            {"COMPANY_ID": "empresa#ajena"},
+            {"CARGA_CLIENT_IDS": "{}"},
         ]
         with patch("backend.registro.boto3.client") as cliente:
             for cambios in configuraciones:

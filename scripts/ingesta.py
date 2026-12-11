@@ -1,7 +1,9 @@
 """Registra una llamada y sube un WAV al Ministack local."""
 
 import argparse
-from contextlib import closing
+import base64
+import secrets
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import http.client
@@ -26,6 +28,9 @@ WAV = "audio/wav"
 PENDIENTE = "AWAITING_UPLOAD"
 HOSTS = {"localhost", "127.0.0.1", "::1"}
 SALIDAS = ("api_url", "audio_bucket", "ingest_queue_url", "source_table")
+
+
+EMPRESAS = ("empresa_a", "empresa_b")
 
 
 class ErrorIngesta(Exception):
@@ -67,10 +72,13 @@ def salidas_terraform(extra=()):
             cwd=ROOT, env=entorno(), check=True, capture_output=True, text=True, timeout=15,
         )
         datos = json.loads(comando.stdout)
-        salidas = {nombre: datos[nombre]["value"] for nombre in (*SALIDAS, *extra)}
+        salidas = {nombre: datos[nombre]["value"] for nombre in (*SALIDAS, *extra, "pool_id", "carga_client_ids", "lectura_client_id")}
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         raise ErrorIngesta("No se pudieron leer las salidas de Terraform de infra/ministack.") from None
-    comprobar(all(isinstance(valor, str) and valor for valor in salidas.values()),
+    cargas = salidas["carga_client_ids"]
+    comprobar(isinstance(cargas, dict) and set(cargas) == set(EMPRESAS)
+              and all(isinstance(v, str) and v for v in cargas.values())
+              and all(isinstance(v, str) and v for k, v in salidas.items() if k != "carga_client_ids"),
               "Las salidas de Terraform están incompletas.")
     return salidas
 
@@ -98,10 +106,10 @@ def peticion(origen, url, metodo, cuerpo=None, cabeceras=None, max_json=0):
     return estado, datos
 
 
-def registrar(origen, api_url, idempotencia, metadatos):
+def registrar(origen, api_url, idempotencia, metadatos, token):
     return peticion(
         origen, api_url, "POST", json.dumps(metadatos).encode("utf-8"),
-        {"Content-Type": "application/json", "Idempotency-Key": idempotencia},
+        {"Content-Type": "application/json", "Idempotency-Key": idempotencia, **autorizacion(token)},
         max_json=64 * 1024,
     )
 
@@ -141,7 +149,7 @@ def cargar_audio(ruta):
     return memoria.getvalue()
 
 
-def clientes_locales(endpoint, origen):
+def clientes_locales(endpoint, origen, servicios=("dynamodb", "s3")):
     import boto3
     from botocore.config import Config
     from botocore.session import Session
@@ -164,11 +172,61 @@ def clientes_locales(endpoint, origen):
         connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 1},
     )
     clientes = []
-    for servicio in ("dynamodb", "s3"):
+    for servicio in servicios:
         cliente = sesion.client(servicio, endpoint_url=endpoint, config=config)
         cliente.meta.events.register("before-send", verificar_destino)
         clientes.append(cliente)
     return clientes
+
+
+def autorizacion(token):
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+@contextmanager
+def cognito(endpoint, origen):
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    destino(endpoint, origen)
+    try:
+        cliente, = clientes_locales(endpoint, origen, ("cognito-idp",))
+        with closing(cliente):
+            yield cliente
+    except (BotoCoreError, ClientError) as exc:
+        raise ErrorIngesta(f"Error de Cognito local ({type(exc).__name__}).") from None
+
+
+def token_carga(endpoint, origen, recursos, empresa):
+    """El operador local obtiene el secreto del emulador, nunca de outputs ni CLI."""
+    cliente = recursos["carga_client_ids"][empresa]
+    with cognito(endpoint, origen) as sdk:
+        secreto = sdk.describe_user_pool_client(
+            UserPoolId=recursos["pool_id"], ClientId=cliente)["UserPoolClient"]["ClientSecret"]
+    basico = base64.b64encode(f"{cliente}:{secreto}".encode()).decode()
+    codigo, datos = peticion(
+        origen, endpoint + "/oauth2/token", "POST",
+        urlencode(dict(grant_type="client_credentials", scope="llamadas/carga")),
+        {"Content-Type": "application/x-www-form-urlencoded", "Authorization": f"Basic {basico}"},
+        max_json=65536)
+    comprobar(codigo == 200 and datos.get("access_token"), f"Error OAuth local HTTP {codigo}.")
+    return datos["access_token"]
+
+
+@contextmanager
+def supervisor(endpoint, origen, recursos, empresa):
+    """Usuario de ensayo efímero. Solo el operador local tiene permisos administrativos."""
+    pool, usuario = recursos["pool_id"], "ensayo-" + uuid4().hex
+    clave = secrets.token_urlsafe(24) + "aA1!"
+    with cognito(endpoint, origen) as sdk:
+        sdk.admin_create_user(UserPoolId=pool, Username=usuario, MessageAction="SUPPRESS")
+        try:
+            sdk.admin_set_user_password(UserPoolId=pool, Username=usuario, Password=clave, Permanent=True)
+            sdk.admin_add_user_to_group(UserPoolId=pool, Username=usuario, GroupName="supervisor_" + empresa)
+            sesion = sdk.initiate_auth(ClientId=recursos["lectura_client_id"], AuthFlow="USER_PASSWORD_AUTH",
+                                       AuthParameters=dict(USERNAME=usuario, PASSWORD=clave))
+            yield sesion["AuthenticationResult"]["AccessToken"]
+        finally:
+            sdk.admin_delete_user(UserPoolId=pool, Username=usuario)
 
 
 def comprobar_control(dynamo, tabla, empresa, call_id, clave, bucket, metadatos, idempotencia):
@@ -236,13 +294,13 @@ def sondear(endpoint, origen, cola, objetivo, segundos, control=None):
     return False
 
 
-def verificar_rechazo(origen, api_url, idempotencia, metadatos, esperado, prueba):
-    estado, respuesta = registrar(origen, api_url, idempotencia, metadatos)
+def verificar_rechazo(origen, api_url, idempotencia, metadatos, esperado, prueba, token):
+    estado, respuesta = registrar(origen, api_url, idempotencia, metadatos, token)
     comprobar(estado == esperado and "upload_url" not in respuesta,
               f"{prueba}: se esperaba HTTP {esperado} sin URL firmada, se recibió HTTP {estado}.")
 
 
-def verificar_carga(endpoint, salidas, origen, datos, metadatos, idempotencia):
+def verificar_carga(endpoint, salidas, origen, datos, metadatos, idempotencia, token, empresa_esperada):
     try:
         import boto3  # noqa: F401
         from botocore.exceptions import BotoCoreError, ClientError
@@ -252,10 +310,11 @@ def verificar_carga(endpoint, salidas, origen, datos, metadatos, idempotencia):
     api_url, bucket, cola, tabla = (salidas[nombre] for nombre in SALIDAS)
     try:
         dynamo, s3 = clientes_locales(endpoint, origen)
-        estado, respuesta = registrar(origen, api_url, idempotencia, metadatos)
+        estado, respuesta = registrar(origen, api_url, idempotencia, metadatos, token)
         reserva_inicial = reserva(estado, respuesta, origen, bucket, len(datos))
         call_id, empresa, clave, url, cabeceras = reserva_inicial
-        estado, respuesta = registrar(origen, api_url, idempotencia, metadatos)
+        comprobar(empresa == empresa_esperada, "Empresa de la URL incorrecta.")
+        estado, respuesta = registrar(origen, api_url, idempotencia, metadatos, token)
         repetida = reserva(estado, respuesta, origen, bucket, len(datos))
         comprobar(repetida[:3] == reserva_inicial[:3], "A2: el reintento cambió la reserva.")
         comprobar_control(dynamo, tabla, empresa, call_id, clave, bucket, metadatos, idempotencia)
@@ -278,7 +337,7 @@ def verificar_carga(endpoint, salidas, origen, datos, metadatos, idempotencia):
 
         fecha_distinta = (datetime.fromisoformat(metadatos["fecha_llamada"]) - timedelta(days=1)).isoformat()
         verificar_rechazo(origen, api_url, idempotencia,
-                          dict(metadatos, fecha_llamada=fecha_distinta), 409, "A3 metadatos distintos")
+                          dict(metadatos, fecha_llamada=fecha_distinta), 409, "A3 metadatos distintos", token)
         alternativo = datos[:-1] + bytes([datos[-1] ^ 1])
         estado = peticion(origen, url, "PUT", alternativo, cabeceras)
         comprobar(estado == 412, f"A3: el segundo PUT devolvió HTTP {estado}. Se esperaba HTTP 412.")
@@ -296,7 +355,7 @@ def verificar_carga(endpoint, salidas, origen, datos, metadatos, idempotencia):
             ({"bytes": MAX_BYTES + 1}, 413),
             ({"content_type": "audio/mpeg"}, 415),
         ):
-            verificar_rechazo(origen, api_url, uuid4().hex, dict(metadatos, **cambio), codigo, "A4")
+            verificar_rechazo(origen, api_url, uuid4().hex, dict(metadatos, **cambio), codigo, "A4", token)
         print("A4 verificado. HTTP 400 para empresa ajena, 413 para exceso de tamaño y 415 para otro formato.")
     except (BotoCoreError, ClientError) as error:
         raise ErrorIngesta(f"Falló una operación del SDK local ({type(error).__name__}).") from None
@@ -315,6 +374,7 @@ def main():
                         help="URL base local (por defecto http://127.0.0.1:4567)")
     parser.add_argument("--audio", type=Path, help="Ruta a un WAV propio. El valor por defecto es un WAV sintético.")
     parser.add_argument("--verificar", action="store_true", help="Ejecuta A2–A4 contra el despliegue local.")
+    parser.add_argument("--empresa", choices=EMPRESAS, default="empresa_a")
     args = parser.parse_args()
 
     partes = destino(args.endpoint)
@@ -330,11 +390,13 @@ def main():
     metadatos = {"content_type": WAV, "bytes": len(datos),
                  "fecha_llamada": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     idempotencia = uuid4().hex
+    token = token_carga(args.endpoint, origen, salidas, args.empresa)
     if args.verificar:
-        verificar_carga(args.endpoint, salidas, origen, datos, metadatos, idempotencia)
+        verificar_carga(args.endpoint, salidas, origen, datos, metadatos, idempotencia, token, args.empresa)
     else:
-        estado, respuesta = registrar(origen, api_url, idempotencia, metadatos)
-        call_id, _, clave, url, cabeceras = reserva(estado, respuesta, origen, bucket, len(datos))
+        estado, respuesta = registrar(origen, api_url, idempotencia, metadatos, token)
+        call_id, empresa, clave, url, cabeceras = reserva(estado, respuesta, origen, bucket, len(datos))
+        comprobar(empresa == args.empresa, "Empresa de la URL incorrecta.")
         subir_audio(origen, url, datos, cabeceras, call_id, bucket, clave)
 
 

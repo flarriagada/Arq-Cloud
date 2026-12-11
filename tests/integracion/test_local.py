@@ -30,7 +30,7 @@ class EntornoTest(unittest.TestCase):
             respuesta = conexion.return_value.getresponse.return_value
             respuesta.status = 200
             respuesta.read.return_value = (
-                b'{"auth":"disabled","services":["s3","sqs","iam","lambda",'
+                b'{"auth":"disabled","services":["s3","sqs","iam","lambda","cognito-idp",'
                 b'"dynamodb","apigateway","logs","sts"]}'
             )
             with self.assertRaisesRegex(ValueError, "firmas"):

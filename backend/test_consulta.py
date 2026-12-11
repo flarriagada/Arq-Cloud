@@ -7,6 +7,7 @@ from uuid import uuid4
 import boto3
 from moto import mock_aws
 
+from backend.test_identidad import CONFIG, contexto
 from backend import consulta
 
 
@@ -16,7 +17,7 @@ class ConsultaTest(unittest.TestCase):
         self.empresa, self.otro, self.call_id = "empresa_a", "empresa_b", str(uuid4())
         self.bucket, self.endpoint = "audio-local", "http://host.docker.internal:4566"
         entorno = patch.dict(os.environ, dict(TABLE_NAME="llamadas", AUDIO_BUCKET=self.bucket,
-                                              COMPANY_ID=self.empresa, LOCAL_ENDPOINT=self.endpoint))
+                                              **CONFIG, LOCAL_ENDPOINT=self.endpoint))
         entorno.start()
         self.addCleanup(entorno.stop)
         self.fecha = "2026-12-11"
@@ -61,7 +62,7 @@ class ConsultaTest(unittest.TestCase):
         self.s3.put_object(Bucket=self.bucket, Key=clave, Body=json.dumps(resultado).encode("utf-8"))
 
     def consultar(self, **cambios):
-        evento = dict(httpMethod="GET", pathParameters={"call_id": self.call_id})
+        evento = dict(httpMethod="GET", requestContext=contexto("consulta"), pathParameters={"call_id": self.call_id})
         evento.update(cambios)
         respuesta = consulta.handler(evento, None)
         self.assertEqual(respuesta["headers"]["Cache-Control"], "no-store")

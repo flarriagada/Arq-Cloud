@@ -22,7 +22,7 @@ class AudioInvalido(ValueError):
         super().__init__(codigo)
 
 
-def segmentar(datos):
+def validar_wav(datos):
     """Restringe la entrada a WAV PCM16 y conserva todas las muestras."""
     if not 0 < len(datos) <= 20 * 1024 * 1024:
         raise AudioInvalido("TAMANO_INVALIDO")
@@ -38,6 +38,12 @@ def segmentar(datos):
                 raise AudioInvalido("WAV_TRUNCADO")
     except (EOFError, wave.Error, OverflowError) as exc:
         raise AudioInvalido("WAV_INVALIDO") from exc
+    return pcm
+
+
+def segmentar(datos):
+    pcm = validar_wav(datos)
+    frames = len(pcm) // 2
     # Solo PCM ya validado entra a FFmpeg. Sin archivos externos ni formatos autodetectados.
     ffmpeg = os.getenv("FFMPEG_PATH") or shutil.which("ffmpeg")
     if not ffmpeg:
@@ -99,9 +105,14 @@ def transcribir(datos, *, antes=0, despues=0, palabras=None):
         pcm = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
     if not pcm.size or not pcm.any():
         return ""
+    # Silero filtra antes de decodificar. faster-whisper restaura las marcas
+    # sobre el WAV original, incluido el contexto usado para unir ventanas.
     partes, _ = modelo().transcribe(pcm.astype(np.float32) / 32768.0, language="es",
                                     beam_size=3, temperature=0.0, condition_on_previous_text=False,
-                                    word_timestamps=True)
+                                    word_timestamps=True, repetition_penalty=1.1,
+                                    no_repeat_ngram_size=6, vad_filter=True,
+                                    vad_parameters=dict(min_silence_duration_ms=650,
+                                                        speech_pad_ms=250))
     # Intervalo semiabierto. Una palabra centrada en el corte pertenece al lado derecho.
     limite = len(pcm) - despues
     texto = []

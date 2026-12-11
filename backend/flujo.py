@@ -15,7 +15,7 @@ import wave
 
 from botocore.exceptions import ClientError
 
-from backend import audio, registro, reglas
+from backend import audio, registro, reglas, transcribe
 from backend.resultados import ConflictoResultado, publicar_resultado
 
 
@@ -91,23 +91,42 @@ def leer_json(bruto, codigo):
 
 class Flujo:
     def __init__(self, cola=None):
-        local = registro.endpoint("LOCAL_ENDPOINT", registro.HOSTS_LAMBDA)
+        motor = os.getenv("TRANSCRIPTION_PROVIDER", "whisper")
+        if motor not in {"whisper", "transcribe"}:
+            raise ErrorFlujo("MOTOR_INVALIDO")
+        self.modelo = transcribe.MODELO if motor == "transcribe" else audio.MODELO
+        self.local = None
+        if motor == "whisper":
+            self.local = registro.endpoint("LOCAL_ENDPOINT", registro.HOSTS_LAMBDA)
         self.tabla = os.environ["TABLE_NAME"]
         self.bucket = os.environ["AUDIO_BUCKET"]
         if not self.tabla or not self.bucket:
             raise ErrorFlujo("CONFIGURACION_INVALIDA")
         if cola:
-            url = os.environ[cola]
-            destino = urlsplit(url)
-            if (re.search(r"[\x00-\x20\x7f\\]", url) or destino.scheme not in {"http", "https"}
-                    or destino.hostname not in registro.HOSTS_LAMBDA or destino.port == 0
-                    or destino.username is not None or destino.password is not None
-                    or destino.query or destino.fragment or not destino.path.strip("/")):
+            self.cola = self.url_cola(cola)
+            self.sqs = self.cliente("sqs")
+        self.dynamo = self.cliente("dynamodb")
+        self.s3 = self.cliente("s3")
+
+    def cliente(self, servicio):
+        if self.local:
+            return registro.cliente_local(servicio, self.local)
+        return registro.cliente_rol(servicio)
+
+    def url_cola(self, nombre):
+        url = os.environ[nombre]
+        destino = urlsplit(url)
+        if (re.search(r"[\x00-\x20\x7f\\]", url) or destino.port == 0
+                or destino.username is not None or destino.password is not None
+                or destino.query or destino.fragment or not destino.path.strip("/")):
+            raise ErrorFlujo("CONFIGURACION_COLA_INVALIDA")
+        if self.local:
+            if destino.scheme not in {"http", "https"} or destino.hostname not in registro.HOSTS_LAMBDA:
                 raise ErrorFlujo("CONFIGURACION_COLA_INVALIDA")
-            self.cola = local + destino.path
-            self.sqs = registro.cliente_local("sqs", local)
-        self.dynamo = registro.cliente_local("dynamodb", local)
-        self.s3 = registro.cliente_local("s3", local)
+            return self.local + destino.path
+        if not re.fullmatch(r"https://sqs\.[a-z0-9-]+\.amazonaws\.com/[0-9]{12}/[a-zA-Z0-9_-]+", url):
+            raise ErrorFlujo("CONFIGURACION_COLA_INVALIDA")
+        return url
 
     def leer(self, llamada, sk):
         return registro.leer(self.dynamo, self.tabla, llamada.empresa, sk)
@@ -164,6 +183,11 @@ class Flujo:
                                dict(version=llamada.version, estado=anterior))
 
     def obtener(self, clave, maximo, *, opcional=False, **opciones):
+        if opcional and not self.local:
+            # Un GetObject de clave ausente puede dar 403 con ListBucket acotado.
+            objetos = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=clave, MaxKeys=1)
+            if not any(obj["Key"] == clave for obj in objetos.get("Contents", [])):
+                return None
         try:
             respuesta = self.s3.get_object(Bucket=self.bucket, Key=clave, **opciones)
         except ClientError as error:
@@ -227,7 +251,7 @@ def evento_s3(aviso, bucket):
 
 def mensaje_segmento(llamada, manifiesto, indice, evento):
     fragmento = manifiesto[indice]
-    clave = fragmento["key"] if evento == LISTO else llamada.objeto("partials", f"{indice}.json")
+    clave = fragmento["key"] if evento != TRANSCRITO else llamada.objeto("partials", f"{indice}.json")
     return dict(llamada.identidad(), event=evento, index=indice, total=len(manifiesto), key=clave,
                 start_ms=int(fragmento["start_ms"]), end_ms=int(fragmento["end_ms"]))
 
@@ -296,19 +320,29 @@ def preparar(flujo, llamada, control, huella, log):
     if intento is None:
         intento = flujo.crear(llamada, llamada.intento, dict(tipo="intento", call_id=llamada.call_id,
                               version=llamada.version, fecha=control["fecha"], objeto=huella,
-                              modelo=audio.MODELO, revision_catalogo=reglas.revision(llamada.empresa)))
+                              modelo=flujo.modelo, revision_catalogo=reglas.revision(llamada.empresa)))
+    if intento["modelo"] != flujo.modelo:
+        raise ErrorFlujo("MODELO_INCOMPATIBLE")
+    remoto = flujo.modelo == transcribe.MODELO
     manifiesto = intento.get("manifiesto")
     if manifiesto is None:
         try:
-            fragmentos = audio.segmentar(obtener_original(flujo, control, metadatos))
+            datos = obtener_original(flujo, control, metadatos)
+            if remoto:
+                frames = len(audio.validar_wav(datos)) // 2
+                manifiesto = [dict(inicio=0, fin=frames, key=control["audio_key"],
+                                   start_ms=0, end_ms=(frames + 15) // 16)]
+            else:
+                fragmentos = audio.segmentar(datos)
         except audio.AudioInvalido as error:
             if flujo.estado(llamada, SEGMENTING, FAILED, motivo=error.codigo):
                 log["codigo"] = error.codigo
             return FAILED
-        ventanas = list(audio.con_contexto(fragmentos))
-        manifiesto = describir_fragmentos(llamada, fragmentos, ventanas)
-        for fragmento, (datos, _, _) in zip(manifiesto, ventanas):
-            flujo.guardar(fragmento["key"], datos, "audio/wav")
+        if not remoto:
+            ventanas = list(audio.con_contexto(fragmentos))
+            manifiesto = describir_fragmentos(llamada, fragmentos, ventanas)
+            for fragmento, (datos, _, _) in zip(manifiesto, ventanas):
+                flujo.guardar(fragmento["key"], datos, "audio/wav")
         if not flujo.actualizar(llamada, llamada.intento, dict(manifiesto=manifiesto), dict(tipo="intento"),
                                   ausentes=("manifiesto",)):
             if flujo.leer(llamada, llamada.intento).get("manifiesto") != manifiesto:
@@ -320,9 +354,11 @@ def preparar(flujo, llamada, control, huella, log):
     for indice in range(len(manifiesto)):
         sk = llamada.segmento(indice)
         segmento = flujo.crear(llamada, sk, dict(tipo="segmento", call_id=llamada.call_id,
-                               version=llamada.version, index=indice, fecha=control["fecha"]))
+                               version=llamada.version, index=indice, fecha=control["fecha"],
+                               **({"verificacion": 0} if remoto else {})))
         if not segmento.get("enviado"):
-            flujo.enviar(mensaje_segmento(llamada, manifiesto, indice, LISTO))
+            evento = transcribe.INICIAR if remoto else LISTO
+            flujo.enviar(mensaje_segmento(llamada, manifiesto, indice, evento))
             flujo.actualizar(llamada, sk, dict(enviado=True), dict(tipo="segmento"))
     return TRANSCRIBING
 
@@ -397,8 +433,74 @@ def verificar_parcial(bruto, mensaje, modelo):
     return dict(parcial, palabras=marcas)
 
 
+def programar_verificacion(flujo, llamada, mensaje, paso):
+    # La reserva ya existe. Si SQS falla, la reentrega del padre vuelve a
+    # enviarla. Un duplicado posterior no rebobina una verificación más nueva.
+    siguiente = dict(mensaje, event=transcribe.VERIFICAR, paso=paso)
+    flujo.sqs.send_message(QueueUrl=flujo.url_cola("SEGMENTOS_URL"),
+                           DelaySeconds=transcribe.ESPERAS[paso-1],
+                           MessageBody=cuerpo_json(siguiente).decode())
+    flujo.actualizar(llamada, llamada.segmento(0), dict(notificado=paso),
+                     dict(verificacion=paso))
+    return "WAITING", None
+
+
+def avanzar_transcribe(flujo, llamada, segmento, mensaje, paso, log):
+    """El segmento único persiste el paso reservado y una sola decisión terminal."""
+    actual = segmento.get("verificacion", 0)
+    if paso > actual:
+        raise ErrorFlujo("PASO_NO_RESERVADO")
+    if paso < actual:
+        if paso+1 == actual and segmento.get("notificado", 0) < actual:
+            return programar_verificacion(flujo, llamada, mensaje, paso+1)
+        return "DUPLICATE", None
+
+    salida = llamada.objeto("transcribe", "resultado.json")
+    nombre = transcribe.nombre_trabajo(flujo.bucket, salida)
+    log["verificacion"] = paso
+    decision = segmento.get("decision")
+    if decision is None:
+        estado = transcribe.trabajo(flujo.cliente("transcribe"), flujo.bucket,
+                                    mensaje["key"], salida, paso == 0)
+        if estado not in {"QUEUED", "IN_PROGRESS", "FAILED", "COMPLETED"}:
+            raise ErrorFlujo("ESTADO_TRANSCRIBE_INVALIDO")
+        ahora = int(time())
+        limite = segmento.get("limite", ahora + 900)
+        if estado == COMPLETED:
+            decision = COMPLETED
+        elif estado == FAILED:
+            decision = "TRANSCRIBE_FAILED"
+        elif paso == len(transcribe.ESPERAS) or ahora >= limite:
+            decision = "TRANSCRIBE_TIMEOUT"
+        cambio = dict(decision=decision) if decision else dict(verificacion=paso+1, limite=limite)
+        # Una respuesta tardía no puede sobrescribir un éxito ni enviar más pasos.
+        if not flujo.actualizar(llamada, llamada.segmento(0), cambio,
+                                 dict(verificacion=paso), ausentes=("decision",)):
+            return "DUPLICATE", None
+        if not decision:
+            return programar_verificacion(flujo, llamada, mensaje, paso+1)
+
+    if decision == COMPLETED:
+        bruto = flujo.obtener(salida, MAX_PARCIAL)
+        return None, transcribe.extraer(bruto, nombre)
+    log["codigo"] = decision
+    if not flujo.estado(llamada, TRANSCRIBING, FAILED, motivo=decision):
+        return "DUPLICATE", None
+    return FAILED, None
+
+
 def procesar_segmento(flujo, mensaje, log):
-    llamada, control, intento = contexto_segmento(flujo, mensaje, LISTO, log)
+    remoto = flujo.modelo == transcribe.MODELO
+    evento, paso = LISTO, 0
+    if remoto:
+        evento = transcribe.INICIAR
+        if mensaje.get("event") == transcribe.VERIFICAR:
+            evento = transcribe.VERIFICAR
+            mensaje = mensaje.copy()
+            paso = mensaje.pop("paso", None)
+            if type(paso) is not int or not 1 <= paso <= len(transcribe.ESPERAS):
+                raise ErrorFlujo("PASO_INVALIDO")
+    llamada, control, intento = contexto_segmento(flujo, mensaje, evento, log)
     if intento is None:
         return "STALE"
     if control["estado"] in ETAPAS_TERMINALES:
@@ -415,14 +517,21 @@ def procesar_segmento(flujo, mensaje, log):
     clave = siguiente["key"]
     bruto = flujo.obtener(clave, MAX_PARCIAL, opcional="parcial_sha256" not in segmento)
     if bruto is None:
-        if modelo != audio.MODELO:
+        if modelo != flujo.modelo:
             raise ErrorFlujo("MODELO_INCOMPATIBLE")
-        datos = flujo.obtener(mensaje["key"], registro.MAX_BYTES)
-        if sha256(datos).hexdigest() != manifiesto[indice]["sha256"]:
-            raise ErrorFlujo("SEGMENTO_INCONSISTENTE")
         palabras = []
-        texto = audio.transcribir(datos, palabras=palabras, antes=int(manifiesto[indice]["antes"]),
-                                  despues=int(manifiesto[indice]["despues"]))
+        if remoto:
+            if indice != 0 or len(manifiesto) != 1 or mensaje["key"] != control["audio_key"]:
+                raise ErrorFlujo("ORIGINAL_INVALIDO")
+            estado, texto = avanzar_transcribe(flujo, llamada, segmento, mensaje, paso, log)
+            if estado:
+                return estado
+        else:
+            datos = flujo.obtener(mensaje["key"], registro.MAX_BYTES)
+            if sha256(datos).hexdigest() != manifiesto[indice]["sha256"]:
+                raise ErrorFlujo("SEGMENTO_INCONSISTENTE")
+            texto = audio.transcribir(datos, palabras=palabras, antes=int(manifiesto[indice]["antes"]),
+                                      despues=int(manifiesto[indice]["despues"]))
         if not isinstance(texto, str):
             raise ErrorFlujo("TRANSCRIPCION_INVALIDA")
         bruto = cuerpo_json(dict(siguiente, modelo=modelo, texto=texto, palabras=palabras))

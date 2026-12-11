@@ -1,4 +1,4 @@
-"""E1–E2: arranque aislado de Ministack y control de Terraform desde la raíz."""
+"""E1–E3: arranque aislado de Ministack y control de Terraform desde la raíz."""
 import argparse
 import http.client
 import importlib.metadata
@@ -34,7 +34,7 @@ def verificar(endpoint):
         if r.status != 200:
             raise ValueError(f"Ministack devolvió HTTP {r.status}")
         health = json.loads(r.read())
-        faltan = {"s3", "sqs", "dynamodb", "lambda", "iam", "apigateway", "logs", "sts"} - set(health["services"])
+        faltan = {"s3", "sqs", "dynamodb", "lambda", "iam", "apigateway", "logs", "sts", "cognito-idp"} - set(health["services"])
         if faltan:
             raise ValueError(f"Faltan servicios: {sorted(faltan)}")
         if health.get("auth") != "enabled":
@@ -62,6 +62,7 @@ def empaquetar():
     # Fechas y permisos estables para evitar cambios espurios en el segundo plan.
     with zipfile.ZipFile(ZIP, "w") as z:
         for name in ("backend/__init__.py", "backend/registro.py", "backend/audio.py",
+                     "backend/identidad.py", "backend/transcribe.py",
                      "backend/flujo.py", "backend/consulta.py", "backend/reglas.py",
                      "backend/resultados.py", "analitica/src/etl.py"):
             z.writestr(zipfile.ZipInfo(name), (ROOT / name).read_bytes())

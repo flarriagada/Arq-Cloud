@@ -25,3 +25,15 @@ output "api_id" {
 output "api_stage" {
   value = aws_api_gateway_stage.llamadas.stage_name
 }
+
+output "pool_id" {
+  value = local.identidad.POOL_ID
+}
+
+output "lectura_client_id" {
+  value = local.identidad.LECTURA_CLIENT_ID
+}
+
+output "carga_client_ids" {
+  value = jsondecode(local.identidad.CARGA_CLIENT_IDS)
+}

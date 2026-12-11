@@ -67,6 +67,7 @@ provider "aws" {
   endpoints {
     apigateway     = local.endpoint
     cloudwatchlogs = local.endpoint
+    cognitoidp     = local.endpoint
     dynamodb       = local.endpoint
     iam            = local.endpoint
     lambda         = local.endpoint
@@ -85,7 +86,6 @@ module "llamadas" {
   ffmpeg_path = var.ffmpeg_path
 
   entorno_registro = {
-    COMPANY_ID      = "empresa_a"
     LOCAL_ENDPOINT  = local.endpoint_desde_lambda
     PUBLIC_ENDPOINT = local.endpoint
   }

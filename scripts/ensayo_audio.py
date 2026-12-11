@@ -8,7 +8,8 @@ import tempfile
 import time
 import wave
 
-from local import ROOT, INFRA
+ROOT = Path(__file__).resolve().parents[1]
+INFRA = ROOT / "infra/ministack"
 
 sys.path.insert(0, str(ROOT))
 from backend.audio import HZ, con_contexto, recomponer, segmentar, transcribir
@@ -40,10 +41,7 @@ def crear():
     return [corto, largo]
 
 
-def medir(archivo):
-    datos = archivo.read_bytes()
-    inicio = time.monotonic()
-    partes = segmentar(datos)
+def reconocer(partes):
     parciales = []
     offset = 0
     for p, i, d in con_contexto(partes):
@@ -53,7 +51,14 @@ def medir(archivo):
             fin = offset + wav.getnframes() - i - d
         parciales.append(dict(inicio=offset, fin=fin, palabras=marcas, texto=texto))
         offset = fin
-    texto = recomponer(parciales)
+    return recomponer(parciales)
+
+
+def medir(archivo):
+    datos = archivo.read_bytes()
+    inicio = time.monotonic()
+    partes = segmentar(datos)
+    texto = reconocer(partes)
     segundos = time.monotonic() - inicio
     duraciones = []
     for p in partes:

@@ -55,10 +55,17 @@ resource "aws_lambda_function" "registro" {
   timeout          = 15
 
   environment {
-    variables = merge(var.entorno_registro, {
+    variables = merge(var.entorno_registro, local.identidad, {
       TABLE_NAME   = aws_dynamodb_table.llamadas.name
       AUDIO_BUCKET = aws_s3_bucket.audio.id
     })
+  }
+
+  lifecycle {
+    precondition {
+      condition     = !local.transcribe || !anytrue([for k in ["LOCAL_ENDPOINT", "PUBLIC_ENDPOINT"] : contains(keys(var.entorno_registro), k)])
+      error_message = "Transcribe requiere la raíz AWS sin endpoints de emulación."
+    }
   }
 
   depends_on = [aws_iam_role_policy.registro]
@@ -79,10 +86,12 @@ resource "aws_api_gateway_resource" "llamadas" {
 }
 
 resource "aws_api_gateway_method" "registrar" {
-  rest_api_id   = aws_api_gateway_rest_api.llamadas.id
-  resource_id   = aws_api_gateway_resource.llamadas.id
-  http_method   = "POST"
-  authorization = "NONE"
+  rest_api_id          = aws_api_gateway_rest_api.llamadas.id
+  resource_id          = aws_api_gateway_resource.llamadas.id
+  http_method          = "POST"
+  authorization        = "COGNITO_USER_POOLS"
+  authorizer_id        = aws_api_gateway_authorizer.usuarios.id
+  authorization_scopes = ["llamadas/carga"]
 }
 
 resource "aws_api_gateway_integration" "registro" {
@@ -109,12 +118,16 @@ resource "aws_api_gateway_deployment" "llamadas" {
       aws_api_gateway_resource.llamadas.path,
       aws_api_gateway_method.registrar.http_method,
       aws_api_gateway_method.registrar.authorization,
+      aws_api_gateway_method.registrar.authorizer_id,
+      aws_api_gateway_method.registrar.authorization_scopes,
       aws_api_gateway_integration.registro.type,
       aws_api_gateway_integration.registro.integration_http_method,
       aws_api_gateway_integration.registro.uri,
       aws_api_gateway_resource.consulta.path,
       aws_api_gateway_method.consultar.http_method,
       aws_api_gateway_method.consultar.authorization,
+      aws_api_gateway_method.consultar.authorizer_id,
+      aws_api_gateway_method.consultar.authorization_scopes,
       aws_api_gateway_method.consultar.request_parameters,
       aws_api_gateway_integration.consulta.type,
       aws_api_gateway_integration.consulta.integration_http_method,

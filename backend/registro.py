@@ -15,6 +15,8 @@ from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
+from backend.identidad import AccesoDenegado, empresa_autorizada
+
 
 MAX_BYTES = 20 * 1024 * 1024
 EXPIRES_IN = 300
@@ -39,6 +41,14 @@ def endpoint(nombre, hosts):
     if url.hostname not in hosts or url.port == 0:
         raise ValueError(nombre)
     return valor.rstrip("/")
+
+
+def cliente_rol(servicio):
+    """Solo para el entorno de AWS seleccionado de forma explícita en Terraform."""
+    if (os.getenv("TRANSCRIPTION_PROVIDER") != "transcribe"
+            or "LOCAL_ENDPOINT" in os.environ or "PUBLIC_ENDPOINT" in os.environ):
+        raise ValueError("Configuración de AWS incompatible")
+    return boto3.client(servicio, config=Config(signature_version="s3v4") if servicio == "s3" else None)
 
 
 def cliente_local(servicio, url):
@@ -175,20 +185,29 @@ def registrar(event):
     if event.get("httpMethod") != "POST":
         return respuesta(405, {"error": "Se requiere POST."})
     try:
+        empresa = empresa_autorizada(event, "carga")
         idempotencia = clave_idempotencia(event)
         solicitud = metadatos(event)
-        tabla, bucket, empresa = (os.environ[nombre] for nombre in
-                                 ("TABLE_NAME", "AUDIO_BUCKET", "COMPANY_ID"))
-        local = endpoint("LOCAL_ENDPOINT", HOSTS_LAMBDA)
-        publico = endpoint("PUBLIC_ENDPOINT", HOSTS_CLIENTE)
+        tabla, bucket = os.environ["TABLE_NAME"], os.environ["AUDIO_BUCKET"]
+        if os.getenv("TRANSCRIPTION_PROVIDER") == "transcribe":
+            if "LOCAL_ENDPOINT" in os.environ or "PUBLIC_ENDPOINT" in os.environ:
+                raise ValueError("Entornos mezclados")
+            cliente = cliente_rol
+        else:
+            local = endpoint("LOCAL_ENDPOINT", HOSTS_LAMBDA)
+            publico = endpoint("PUBLIC_ENDPOINT", HOSTS_CLIENTE)
+            def cliente(servicio):
+                return cliente_local(servicio, publico if servicio == "s3" else local)
         if not tabla or not bucket or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", empresa):
             raise ValueError("Configuración local inválida")
     except ErrorSolicitud as error:
         return respuesta(error.estado, {"error": str(error)})
+    except AccesoDenegado as error:
+        return respuesta(error.estado, {"error": str(error)})
     except (KeyError, ValueError):
         return respuesta(500, {"error": "Configuración local inválida."})
     try:
-        dynamo = cliente_local("dynamodb", local)
+        dynamo = cliente("dynamodb")
         control = reservar(dynamo, tabla, empresa, bucket, idempotencia, solicitud)
         if not control or control["tipo"] != "control":
             return respuesta(500, {"error": "La reserva es inconsistente."})
@@ -199,7 +218,7 @@ def registrar(event):
             if control["audio_bucket"] != bucket or control["audio_key"] != clave:
                 return respuesta(500, {"error": "La ubicación de la reserva es inconsistente."})
             content_type, cantidad = control["content_type"], int(control["bytes"])
-            resultado["upload_url"] = cliente_local("s3", publico).generate_presigned_url(
+            resultado["upload_url"] = cliente("s3").generate_presigned_url(
                 "put_object", HttpMethod="PUT", ExpiresIn=EXPIRES_IN,
                 Params=dict(Bucket=bucket, Key=clave, ContentType=content_type,
                             ContentLength=cantidad, IfNoneMatch="*"),
