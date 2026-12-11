@@ -65,7 +65,8 @@ resource "aws_sqs_queue" "ingesta_dlq" {
 }
 
 resource "aws_sqs_queue" "ingesta" {
-  name = "${var.prefijo}-ingesta"
+  name                       = "${var.prefijo}-ingesta"
+  visibility_timeout_seconds = 6 * local.timeout_flujo.segmentacion
 
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.ingesta_dlq.arn

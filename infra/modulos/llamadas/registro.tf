@@ -112,6 +112,13 @@ resource "aws_api_gateway_deployment" "llamadas" {
       aws_api_gateway_integration.registro.type,
       aws_api_gateway_integration.registro.integration_http_method,
       aws_api_gateway_integration.registro.uri,
+      aws_api_gateway_resource.consulta.path,
+      aws_api_gateway_method.consultar.http_method,
+      aws_api_gateway_method.consultar.authorization,
+      aws_api_gateway_method.consultar.request_parameters,
+      aws_api_gateway_integration.consulta.type,
+      aws_api_gateway_integration.consulta.integration_http_method,
+      aws_api_gateway_integration.consulta.uri,
     ]))
   }
 
@@ -138,5 +145,5 @@ resource "aws_api_gateway_stage" "llamadas" {
   deployment_id = aws_api_gateway_deployment.llamadas.id
   stage_name    = local.etapa_api
 
-  depends_on = [aws_lambda_permission.api_registro]
+  depends_on = [aws_lambda_permission.api_registro, aws_lambda_permission.api_consulta]
 }

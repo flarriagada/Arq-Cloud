@@ -60,14 +60,14 @@ def origen_url(partes):
     return partes.scheme, partes.hostname, partes.port or (443 if partes.scheme == "https" else 80)
 
 
-def salidas_terraform():
+def salidas_terraform(extra=()):
     try:
         comando = subprocess.run(
             ["terraform", "-chdir=infra/ministack", "output", "-json"],
             cwd=ROOT, env=entorno(), check=True, capture_output=True, text=True, timeout=15,
         )
         datos = json.loads(comando.stdout)
-        salidas = {nombre: datos[nombre]["value"] for nombre in SALIDAS}
+        salidas = {nombre: datos[nombre]["value"] for nombre in (*SALIDAS, *extra)}
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         raise ErrorIngesta("No se pudieron leer las salidas de Terraform de infra/ministack.") from None
     comprobar(all(isinstance(valor, str) and valor for valor in salidas.values()),
@@ -216,7 +216,7 @@ def objetos_notificados(mensajes):
             continue
 
 
-def sondear(endpoint, origen, cola, objetivo, segundos):
+def sondear(endpoint, origen, cola, objetivo, segundos, control=None):
     # La inspección de Ministack no muta visibilidad ni contador de recepción.
     url = endpoint + "/_ministack/sqs/messages?" + urlencode({"QueueUrl": cola})
     limite = time.monotonic() + segundos
@@ -229,6 +229,9 @@ def sondear(endpoint, origen, cola, objetivo, segundos):
             for colas in regiones.values():
                 if objetivo in objetos_notificados(colas.get(cola, [])):
                     return True
+        if control is not None and control():
+            # E2 puede consumir la notificación antes del primer sondeo.
+            return True
         time.sleep(0.25)
     return False
 
@@ -262,7 +265,14 @@ def verificar_carga(endpoint, salidas, origen, datos, metadatos, idempotencia):
         comprobar(estado == 403, f"A3: PUT con cabecera alterada devolvió HTTP {estado}, se esperaba 403.")
         subir_audio(origen, url, datos, cabeceras, call_id, bucket, clave)
         comprobar_objeto(s3, bucket, clave, datos, "A2")
-        comprobar(sondear(endpoint, origen, cola, (bucket, clave), 30),
+        def procesando():
+            item = dynamo.get_item(
+                TableName=tabla, ConsistentRead=True,
+                Key={"company_id": {"S": empresa}, "registro_id": {"S": f"CONTROL#{call_id}"}},
+            ).get("Item", {})
+            return item.get("estado", {}).get("S") in {"SEGMENTING", "TRANSCRIBING", "ANALYZING", "COMPLETED"}
+
+        comprobar(sondear(endpoint, origen, cola, (bucket, clave), 30, procesando),
                   "A2: no llegó a SQS el evento ObjectCreated de la clave reservada.")
         print(f"A2 verificado. DynamoDB, s3://{bucket}/{clave} y ObjectCreated coinciden.", flush=True)
 

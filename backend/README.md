@@ -3,7 +3,7 @@
 `resultados.publicar_resultado` implementa el contrato de
 [TRASPASO.md](../analitica/docs/TRASPASO.md). Se invoca al terminar el procesamiento;
 no implementa transcripción, recepción de audios, autenticación ni una Lambda.
-El backend que realiza esas tareas no está en este repositorio.
+La ingesta vive en [registro.py](registro.py), los consumidores en [flujo.py](flujo.py), el audio en [audio.py](audio.py) y la consulta en [consulta.py](consulta.py). La autenticación multiempresa corresponde a E3. Ver [demo local](../README.md).
 
 ## Conectar al procesamiento
 

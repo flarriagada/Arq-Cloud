@@ -1,7 +1,7 @@
 # Arq-Cloud · Especificación de implementación del hito 3
 
 **Versión 1 · 11 de diciembre de 2026 · Base revisada `9710ac2`**
-**Etapa actual** — E1 verificada en local, a la espera de feedback del equipo. Ver el registro de entregas al final del archivo antes de continuar.
+**Etapa actual** — E2 verificada en local, a la espera de feedback del equipo. Ver el registro de entregas al final del archivo antes de continuar.
 
 ## 1. Cómo usar este archivo
 
@@ -10,7 +10,7 @@ La unidad de entrega es una capacidad observable de extremo a extremo. Cada etap
 | Etapa | Demostración que recibe el equipo | Estado inicial |
 |---|---|---|
 | E1 · Ingesta | Una petición registra la llamada y un PUT real genera un mensaje en la cola | Verificada en local |
-| E2 · Procesamiento | Una grabación en español cambia la consulta SQL exactamente una vez | Por integrar |
+| E2 · Procesamiento | Una grabación en español cambia la consulta SQL exactamente una vez | Integración verificada en Ministack |
 | E3 · Seguridad y ensayo | Dos empresas aisladas, recuperación de errores y demo local reproducible | IAM parcial de analítica |
 | E4 · AWS y examen | Mismo recorrido en AWS, costos revisados y evidencia de limpieza | Sin ejecución acreditada |
 
@@ -150,11 +150,11 @@ Todo registro auxiliar debe tener un `tipo` explícito distinto de `llamada`. El
 
 **Entrada** — E1 aceptada. No depender de Cognito real ni cambiar de proveedor de transcripción.
 
-- [ ] **E2.1 · Medir Whisper antes de construir la cadena completa.** Evaluar faster-whisper en CPU con un modelo multilingüe pequeño, español y cuantización compatible. Fijar revisión del modelo, paquete, FFmpeg, arquitectura y versiones una vez probados. Comparar al menos una frase breve y un audio de varios segmentos. Medir tamaño de imagen, descarga o carga inicial, memoria máxima, espacio temporal, duración en frío y caliente, calidad y clasificación obtenida. Evitar bajar pesos en cada invocación. Si el modelo no cabe o el simulador no ejecuta la imagen, documentar la limitación y la alternativa antes de cambiar la arquitectura.
-- [ ] **E2.2 · Segmentar.** Conectar SQS a la función por Terraform. Validar cabecera y duración reales. Normalizar a mono, 16 kHz y fragmentos iniciales de 30 s. Conservar el último tramo corto. Probar límites exactos y palabras que cruzan cortes. Guardar el manifiesto antes de enviar referencias. Crear colas de segmentos y cierre, sus DLQ y mapeos. Limitar concurrencia inicial para no agotar la máquina.
-- [ ] **E2.3 · Transcribir y recomponer.** Empaquetar el procesamiento para el runtime de Lambda. Invocar desde SQS, escribir parciales, coordinar la finalización y reconstruir en orden temporal. Limpiar temporales por intento. Una ejecución directa de Python sirve para aislar errores, pero no acredita por sí sola el disparo de Lambda en Ministack.
-- [ ] **E2.4 · Clasificar la llamada completa.** Cargar reglas y catálogo versionados por empresa. Normalizar mayúsculas, puntuación y acentos para comparación. Contar términos relevantes por palabra o frase completa. Priorizar expresiones específicas sobre términos genéricos. Varias intenciones independientes producen `mixta`. Si no hay evidencia usar `indeterminada` y `Tema no identificado`. Resolver empates temáticos con prioridad explícita del catálogo. Conservar frecuencias y revisión en el JSON procesado.
-- [ ] **E2.5 · Publicar y consultar.** Empaquetar también `analitica/src/etl.py`, importado por el publicador. Invocar `publicar_resultado(cliente, tabla, resultado, empresa_autorizada=..., call_id=..., fecha_llamada=..., version=...)`. Implementar GET de seguimiento. Automatizar mediante un comando de operador la espera acotada de COMPLETED, ejecución del ETL y comparación SQL. Obtener parámetros desde salidas Terraform. Mantener el ETL por lotes y la consulta reproducible sin sembrar datos.
+- [x] **E2.1 · Medir Whisper antes de construir la cadena completa.** Evaluar faster-whisper en CPU con un modelo multilingüe pequeño, español y cuantización compatible. Fijar revisión del modelo, paquete, FFmpeg, arquitectura y versiones una vez probados. Comparar al menos una frase breve y un audio de varios segmentos. Medir tamaño de imagen, descarga o carga inicial, memoria máxima, espacio temporal, duración en frío y caliente, calidad y clasificación obtenida. Evitar bajar pesos en cada invocación. Si el modelo no cabe o el simulador no ejecuta la imagen, documentar la limitación y la alternativa antes de cambiar la arquitectura.
+- [x] **E2.2 · Segmentar.** Conectar SQS a la función por Terraform. Validar cabecera y duración reales. Normalizar a mono, 16 kHz y fragmentos iniciales de 30 s. Conservar el último tramo corto. Probar límites exactos y palabras que cruzan cortes. Guardar el manifiesto antes de enviar referencias. Crear colas de segmentos y cierre, sus DLQ y mapeos. Limitar concurrencia inicial para no agotar la máquina.
+- [x] **E2.3 · Transcribir y recomponer.** Empaquetar el procesamiento para el runtime de Lambda. Invocar desde SQS, escribir parciales, coordinar la finalización y reconstruir en orden temporal. Limpiar temporales por intento. Una ejecución directa de Python sirve para aislar errores, pero no acredita por sí sola el disparo de Lambda en Ministack.
+- [x] **E2.4 · Clasificar la llamada completa.** Cargar reglas y catálogo versionados por empresa. Normalizar mayúsculas, puntuación y acentos para comparación. Contar términos relevantes por palabra o frase completa. Priorizar expresiones específicas sobre términos genéricos. Varias intenciones independientes producen `mixta`. Si no hay evidencia usar `indeterminada` y `Tema no identificado`. Resolver empates temáticos con prioridad explícita del catálogo. Conservar frecuencias y revisión en el JSON procesado.
+- [x] **E2.5 · Publicar y consultar.** Empaquetar también `analitica/src/etl.py`, importado por el publicador. Invocar `publicar_resultado(cliente, tabla, resultado, empresa_autorizada=..., call_id=..., fecha_llamada=..., version=...)`. Implementar GET de seguimiento. Automatizar mediante un comando de operador la espera acotada de COMPLETED, ejecución del ETL y comparación SQL. Obtener parámetros desde salidas Terraform. Mantener el ETL por lotes y la consulta reproducible sin sembrar datos.
 
 **Casos de clasificación para el catálogo de demostración** — validar primero las reglas sobre texto y después al menos un reclamo con audio real. Incluir variantes de vocabulario de dos empresas.
 
@@ -294,8 +294,8 @@ Para retomar el proyecto localizar la primera etapa sin aceptar. Si está espera
 
 | Etapa | Estado | Evidencia / revisión | Decisión del equipo |
 |---|---|---|---|
-| E1 | Verificada localmente | A1–A4 aprobadas, revisión independiente realizada | Esperando feedback |
-| E2 | Por integrar | B1–B9 pendientes | Pendiente |
+| E1 | Verificada localmente | A1–A4 aprobadas, revisión independiente realizada | Equipo indicó seguir a E2 |
+| E2 | Verificada localmente | B1–B9, revisión independiente y regresiones | Esperando feedback |
 | E3 | Por iniciar | C1–C5 pendientes | Pendiente |
 | E4 | Reservada para el final | D1–D4 pendientes | Pendiente |
 
@@ -326,3 +326,16 @@ Próxima tarea habilitada
 - **A4** — empresa inyectada 400, exceso de tamaño 413 y formato no admitido 415, sin URL. Pasaron 21 pruebas de backend y 4 de aislamiento.
 - **Revisión adversarial** — el revisor Sol detectó que las firmas se aceptaban sin validación por defecto. Verificó en código la activación de AUTH y la prueba negativa, posteriormente aprobada en la ejecución integrada. Se aislaron perfiles, persistencia y Docker, se verificaron servicios de logs y STS, se añadió registro estructurado sin URL y se corrigió la diferencia del segundo plan con logs explícitos de API Gateway.
 - **Pendiente del equipo** — probar una carga propia, confirmar formato y límites, y dar feedback antes de E2. La identidad es fija hasta E3. No se ha medido Whisper ni probado autorización multiempresa.
+
+
+### E2 · 11 de diciembre de 2026 · A la espera de feedback
+
+**Resultado** — Terraform conectó los consumidores de ingesta, transcripción y cierre y el GET de seguimiento. Las cinco capas se probaron en Ministack con la API y colas reales del simulador. El ETL por lotes se activa desde el comando del operador. No se desplegó nada en AWS. La cuenta futura será personal, ver [preparación](docs/PREPARAR-AWS.md).
+
+- Reproducción desde la raíz según [README](README.md), con Python 3.11, FFmpeg 8.1.2, faster-whisper 1.2.1, CTranslate2 4.9.2 y Whisper Base multilingüe en CPU int8. La revisión y los SHA-256 están en [el preparador](scripts/modelo.py). Pesos locales de unos 148 MiB, ZIP de código de 68 KiB. El ejecutor Python lee el modelo desde el host, sin imagen Docker en E2. ECR e imagen de nube se miden en E4.
+- Cambio solicitado por el equipo — dos segundos de contexto antes y después de cada corte, con ventanas de hasta 30 segundos y preferencia por pausas. Los campos start_ms y end_ms describen el núcleo lógico. El manifiesto almacena inicio, fin, antes y después en muestras de 16 kHz. La unión usa marcas por palabra y coincidencias cercanas al límite, con tolerancia de 350 ms.
+- Prueba local de CPU con voz Paulina de macOS, texto ficticio de facturación. WAV de 7,416 s procesado en 1,83 s en frío y 0,89 s en caliente. Cinco repeticiones en 42,082 s generaron ventanas de 28,936 y 17,146 s en 2,65 s, pico del proceso 482 MiB. Valores de un ensayo sin colas. WAV intermedios en memoria y ninguna escritura temporal de segmentos en el handler. Se observó una confusión puntual entre «y» y «sin» en el audio largo. No se ha medido precisión con grabaciones reales.
+- B1–B3 comprobados con pruebas de texto y B1 además con audio. B4–B8 comprobados con Moto y fallos inducidos, incluidos índices repetidos y desordenados, publicación interrumpida, conservación de v1, conflicto, WAV inválido y duración excesiva. 54 pruebas de backend y 4 de aislamiento aprobadas. Regresiones A2–A4, formato y validate aprobados. Último plan sin diferencias.
+- B9 — comando `python scripts/demo.py --audio infra/ministack/build/varios.wav --esperar-reclamo`. ID `4f9a3fd5-39fd-4db6-bd50-8a2c8d008e67`, tema facturación, frase «cobraron dos veces» detectada 5 veces. SQLite sobre Parquet pasó de 3 llamadas y 2 reclamos a 4 y 3. Tras reentrega se mantuvieron 4 y 3 con el ID una vez y versión 1. Los valores son específicos de esa ejecución.
+- Revisión independiente Sol — se corrigió la deriva de relojes en cortes y la pérdida de palabras cuando ambos lados reconocían una frase anterior. Se probaron ±20 ms, «Su saldo vence» y repeticiones legítimas. B9 revisa mensajes invisibles, DLQ, igualdad de GET y SQL. Se corrigió la colisión S3 de distinto tamaño. El rol incluye lectura acotada al prefijo de parciales. El comportamiento ante objetos ausentes debe verificarse con IAM efectivo en E3 y AWS en E4.
+- Límites — identidad local fija, SDK de prueba, sin aislamiento efectivo acreditado. En E3 falta conciliar fallos persistentes que agoten reintentos y alertar por DLQ. Hasta entonces un fallo persistente puede dejar el intento en estado intermedio. La versión anterior sigue disponible. Esperar la decisión del equipo antes de E3.

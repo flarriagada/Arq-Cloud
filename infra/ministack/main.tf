@@ -33,6 +33,12 @@ variable "region" {
   default = "us-east-1"
 }
 
+variable "ffmpeg_path" {
+  type        = string
+  nullable    = false
+  description = "Ruta al ejecutable FFmpeg que usa el proceso local de Lambda."
+}
+
 variable "prefijo" {
   type        = string
   default     = "h3-integrado"
@@ -72,9 +78,11 @@ provider "aws" {
 }
 
 module "llamadas" {
-  source     = "../modulos/llamadas"
-  prefijo    = var.prefijo
-  lambda_zip = "${path.root}/build/registro.zip"
+  source      = "../modulos/llamadas"
+  prefijo     = var.prefijo
+  lambda_zip  = "${path.root}/build/registro.zip"
+  model_path  = abspath("${path.root}/build/whisper-base")
+  ffmpeg_path = var.ffmpeg_path
 
   entorno_registro = {
     COMPANY_ID      = "empresa_a"

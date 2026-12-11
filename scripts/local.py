@@ -1,4 +1,4 @@
-"""E1: arranque aislado de Ministack y control de Terraform desde la raíz."""
+"""E1–E2: arranque aislado de Ministack y control de Terraform desde la raíz."""
 import argparse
 import http.client
 import importlib.metadata
@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -60,7 +61,9 @@ def empaquetar():
     ZIP.parent.mkdir(exist_ok=True)
     # Fechas y permisos estables para evitar cambios espurios en el segundo plan.
     with zipfile.ZipFile(ZIP, "w") as z:
-        for name in ("backend/__init__.py", "backend/registro.py"):
+        for name in ("backend/__init__.py", "backend/registro.py", "backend/audio.py",
+                     "backend/flujo.py", "backend/consulta.py", "backend/reglas.py",
+                     "backend/resultados.py", "analitica/src/etl.py"):
             z.writestr(zipfile.ZipInfo(name), (ROOT / name).read_bytes())
 
 
@@ -80,9 +83,17 @@ def main():
                    AUTH="true", BIND_HOST="127.0.0.1", MINISTACK_HOST=host, GATEWAY_PORT=str(port),
                    IOT_MTLS_ENABLED="0", LAMBDA_EXECUTOR="local", AWS_ENDPOINT_URL=args.endpoint)
         return subprocess.call([sys.executable, "-m", "ministack"], env=env, cwd=ROOT)
+    ffmpeg = shutil.which("ffmpeg")
+    if args.accion in ("plan", "apply", "verificar"):
+        from modelo import FIRMAS, PESOS, valido
+        if not ffmpeg:
+            raise ValueError("Instala FFmpeg en el PATH del equipo.")
+        if not all(valido(PESOS / name) for name in FIRMAS):
+            raise ValueError("Ejecuta python scripts/modelo.py antes de desplegar.")
+        env["TF_VAR_ffmpeg_path"] = ffmpeg
     if args.accion == "verificar":
         print("Python", sys.version.split()[0], "boto3", importlib.metadata.version("boto3"))
-        for cmd in (["docker", "--version"], ["terraform", "version"]):
+        for cmd in (["ffmpeg", "-version"], ["terraform", "version"]):
             try:
                 subprocess.run(cmd, env=env, check=True)
             except FileNotFoundError:

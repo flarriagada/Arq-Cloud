@@ -3,6 +3,11 @@ output "api_url" {
   value       = "${local.endpoint}/restapis/${module.llamadas.api_id}/${module.llamadas.api_stage}/_user_request_/llamadas"
 }
 
+output "consulta_url" {
+  description = "Plantilla de URL local para GET /llamadas/{call_id}."
+  value       = "${local.endpoint}/restapis/${module.llamadas.api_id}/${module.llamadas.api_stage}/_user_request_/llamadas/{call_id}"
+}
+
 output "audio_bucket" {
   value = module.llamadas.audio_bucket
 }
