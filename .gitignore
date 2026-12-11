@@ -1,0 +1,25 @@
+.venv/
+__pycache__/
+*.py[cod]
+.terraform/
+*.tfstate*
+*.tfplan
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+infra/ministack/build/
+.env
+.env.*
+!.env.example
+*.wav
+*.mp3
+*.m4a
+*.zip
+*.pem
+*.key
+crash.log
+
+# Muestras privadas, transcripciones y archivos de trabajo locales
+/[Cc]all [Cc]enter [Dd]ata [Ss]amples*/
+.DS_Store
+.lavish/

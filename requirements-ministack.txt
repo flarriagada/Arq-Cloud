@@ -1,0 +1,3 @@
+# El ejecutor local de Lambda usa el intérprete de Ministack.
+ministack==1.5.36
+boto3==1.43.106
