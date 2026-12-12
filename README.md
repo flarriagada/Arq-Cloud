@@ -1,8 +1,48 @@
 # Arq-Cloud · Procesamiento post-llamada
 
-[Especificación y estado de las etapas](SPEC.md) · [Publicador DynamoDB](backend/README.md) · [Analítica](analitica/README.md)
+La plataforma recibe grabaciones de call centers, las transcribe y clasifica por empresa. Cada llamada se puede consultar por su identificador. Los resultados se agrupan por empresa y fecha para calcular indicadores de atención.
+
+[Especificación y estado de las etapas](SPEC.md) · [Publicador DynamoDB](backend/README.md) · [Consultas analíticas](analitica/operacion/README.md)
 
 [Despliegue AWS](scripts/aws_e4.py) · [Demo en AWS](scripts/demo_aws.py) · [QuickSight](infra/quicksight/README.md)
+
+## Estructura del proyecto
+
+```text
+Arq-Cloud/
+├── backend/                 Funciones Lambda, autorización y reglas por empresa
+│   ├── registro.py          Registra la llamada y genera el enlace de carga
+│   ├── flujo.py             Coordina las etapas de procesamiento mediante SQS
+│   ├── audio.py             Valida el WAV y ejecuta Whisper en local
+│   ├── transcribe.py        Gestiona la transcripción en AWS
+│   ├── reglas.py            Clasifica el texto y cuenta expresiones del catálogo
+│   ├── resultados.py        Publica resultados en DynamoDB
+│   └── consulta.py          Devuelve el estado y el resultado de una llamada
+├── analitica/               Prepara y consulta los resultados de las llamadas
+│   ├── src/etl.py           Selecciona la versión vigente y genera Parquet
+│   ├── sql/resumen.sql      Cuenta llamadas y reclamos por empresa y día
+│   ├── operacion/           Ejecuta consultas con SQLite o Athena
+│   ├── infra/               Módulo Terraform de analítica y despliegues aislados
+│   ├── ejemplos/            Datos ficticios para comparar el antes y el después
+│   └── ensayo/              Prepara datos para pruebas de analítica
+├── infra/                   Infraestructura del servicio completo en Terraform
+│   ├── ministack/           Despliegue local en el emulador
+│   ├── aws/                 Despliegue en AWS, región de Ohio
+│   ├── modulos/llamadas/    Recursos compartidos por ambos entornos
+│   └── quicksight/          Tablero privado conectado a Athena
+├── scripts/                 Preparación, demostración y recuperación del servicio
+│   ├── local.py             Inicia Ministack y ejecuta Terraform local
+│   ├── demo.py              Procesa un audio y comprueba la reentrega en local
+│   ├── aws_e4.py            Prepara y despliega la infraestructura de AWS
+│   └── demo_aws.py          Sigue la llamada hasta Glue y verifica el resultado en Athena
+├── muestras/                Audio público de 60 segundos y su atribución
+├── tests/integracion/       Pruebas del flujo local
+├── requirements-ministack.txt
+├── requirements-aws.txt
+└── SPEC.md                  Contratos y criterios de aceptación por etapa
+```
+
+Para desplegar el servicio completo, usa `infra/ministack/` o `infra/aws/`. Ambos entornos reutilizan el módulo de llamadas y el módulo de `analitica/infra/modulo/`.
 
 ## E4A · Preparación sin acceso a la cuenta
 

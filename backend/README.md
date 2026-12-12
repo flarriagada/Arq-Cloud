@@ -1,7 +1,7 @@
 # Publicación de resultados de llamadas
 
 `resultados.publicar_resultado` implementa el contrato de
-[analítica](../analitica/README.md). Se invoca al terminar el procesamiento;
+[analítica](../analitica/src/etl.py). Se invoca al terminar el procesamiento;
 no implementa transcripción, recepción de audios, autenticación ni una Lambda.
 La ingesta vive en [registro.py](registro.py), los consumidores en [flujo.py](flujo.py), el audio en [audio.py](audio.py) y la consulta en [consulta.py](consulta.py). La autorización multiempresa vive en [identidad.py](identidad.py). Ver [demo local](../README.md).
 
