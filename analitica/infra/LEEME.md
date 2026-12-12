@@ -45,7 +45,7 @@ El job se ejecuta bajo demanda con --empresa y --fecha. No se crea un calendario
 
 ## 3. Integración en el Terraform del repositorio
 
-Bastián puede apuntar directamente al módulo en el root compartido; por ejemplo, si el directorio Terraform del equipo es hermano de analitica/:
+Cuando la raíz de Terraform y `analitica/` comparten directorio padre, la referencia al módulo queda así.
 
     module "analitica" {
       source                = "../analitica/infra/modulo"

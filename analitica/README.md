@@ -1,4 +1,4 @@
-# Hito 3 | Bloque de Florencia: de llamadas procesadas a una consulta verificable
+# Hito 3 | De llamadas procesadas a una consulta verificable
 
 **Primero:** y ejecuta **py -3 empezar.py**
 

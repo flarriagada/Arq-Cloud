@@ -1,4 +1,4 @@
-# Publicación de resultados de llamadas (Joaquín)
+# Publicación de resultados de llamadas
 
 `resultados.publicar_resultado` implementa el contrato de
 [analítica](../analitica/README.md). Se invoca al terminar el procesamiento;

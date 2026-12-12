@@ -5,7 +5,7 @@
 
 ## 1. Cómo usar este archivo
 
-La unidad de entrega es una capacidad observable de extremo a extremo. Cada etapa reúne varias tareas pequeñas con entradas, salidas y pruebas. Implementar una etapa por vez. La revisión técnica la hace un agente independiente y la decisión de avanzar la toma el equipo.
+La unidad de entrega es una capacidad observable de extremo a extremo. Cada etapa reúne varias tareas pequeñas con entradas, salidas y pruebas. Implementar una etapa por vez. El equipo decide cuándo avanzar tras la revisión técnica.
 
 | Etapa | Demostración que recibe el equipo | Estado inicial |
 |---|---|---|
@@ -20,13 +20,13 @@ La unidad de entrega es una capacidad observable de extremo a extremo. Cada etap
 2. Resolver primero los contratos compartidos. Ejecutar en paralelo solo tareas independientes. Para cada tarea, escribir o identificar la prueba de aceptación, implementar el cambio mínimo completo, ejecutar la prueba y registrar el resultado. No inventar salidas ni marcar una casilla por la mera existencia de código.
 3. E1–E3 usan exclusivamente Ministack y procesos locales. Sin llamadas a cuentas AWS, perfiles reales, publicaciones en ECR ni infraestructura facturable. Los SDK y el proveedor Terraform de AWS pueden usarse contra el simulador. AWS CLI es opcional.
 4. Entregar el resumen y **detenerse al final de cada etapa para feedback**. Si el equipo pide ajustes, corregir y repetir las pruebas afectadas antes de avanzar. Una etapa revisada técnicamente sigue pendiente de aceptación humana.
-5. Actualizar al final de este archivo el registro de entregas y las decisiones que cambien el alcance. Guardar aquí el estado del trabajo para que otro agente pueda retomarlo sin necesitar el historial del chat.
+5. Actualizar al final de este archivo el registro de entregas y las decisiones que cambien el alcance.
 
 ### Fuentes y prioridades
 
 - **Pauta del curso** — TICS400_Proyecto-2.pdf, pp. 2–5. Hito 3, 40 % del curso. Repositorio Git y demo técnica de 20 minutos el día del examen con defensa. Cinco capas obligatorias, infraestructura local declarativa en Terraform, apply en vivo, ejecución en nube, transacción completa y consulta sobre datos nuevos.
 - **Diseño del equipo** — P2 Arquitectura Cloud.pdf, láminas 3–6, 8 y 10–15. AWS, procesamiento post-llamada, Lambda por segmentos, Whisper, reglas por empresa, recuperación e identidad. Las pruebas aisladas del hito 2 sirven de antecedente. Las dos presentaciones originales pueden estar fuera del repositorio.
-- **Acuerdos de desarrollo** — cuatro etapas, AWS al final, agentes Sol, revisión independiente y feedback por etapa. Mantener Whisper en local. En AWS procesar la llamada completa con Amazon Transcribe y reutilizar la cola de segmentos para INICIAR y VERIFICAR, sin EventBridge. No se solicita frontend.
+- **Acuerdos de desarrollo** — cuatro etapas, AWS al final, revisión independiente y feedback por etapa. Mantener Whisper en local. En AWS procesar la llamada completa con Amazon Transcribe y reutilizar la cola de segmentos para INICIAR y VERIFICAR, sin EventBridge. No se solicita frontend.
 - **Decisiones propuestas en esta versión** — rutas, formatos iniciales, límites, disposición de módulos y nombres de colas. Se pueden ajustar con pruebas y justificación. Registrar diferencias con el diseño presentado. La pauta no exige un servicio concreto para cada capa.
 
 ## 2. Base reutilizable y límites de propiedad
@@ -261,36 +261,7 @@ python operacion/demostrar.py --modo ministack --endpoint "$ENDPOINT" --tabla-or
 | Tablero | QuickSight | La consulta SQL cubre el requisito analítico. Decidir con el equipo si conservar el tablero antes de activar un servicio de pago |
 | Modelo | Whisper por segmentos | Whisper en CPU local. Amazon Transcribe en AWS, con verificaciones mediante SQS |
 
-## 6. Coordinación de agentes y revisión adversarial
-
-**Configuración solicitada** — coordinador actual, implementadores `gpt-6.2-sol` con esfuerzo bajo para tareas acotadas o medio para integración, revisor independiente `gpt-6.2-sol` con esfuerzo alto. Usar solo los agentes necesarios y disponibles, hasta tres subagentes simultáneos en esta sesión. Reservar el revisor para después de integrar. Si una sesión futura no dispone del modelo o de delegación, explicitar el cambio de cobertura. No presentar una autorrevisión como independiente.
-
-| Etapa | Sol A | Sol B | Sol C si aporta trabajo independiente |
-|---|---|---|---|
-| E1 | Raíz y recursos Terraform | API y registro Python | Cliente y pruebas de contrato |
-| E2 | Segmentación, modelo y empaquetado | Cierre, reglas y publicación | Integración y pruebas de reentrega |
-| E3 | Identidad, roles e IaC | Autorización en funciones | Casos entre empresas y ensayo |
-| E4 | Infraestructura y plan de costos | Imagen y empaquetado | Guion y evidencias de entrega |
-
-El coordinador asigna rutas exclusivas y designa un único responsable de los archivos compartidos. Es el único que integra cambios, actualiza este registro, opera un estado Terraform compartido y coordina acciones de nube. Los demás trabajan con contratos definidos, sin aplicar infraestructura concurrentemente. Dar al agente solo el contexto necesario para reducir costo y evitar duplicación.
-
-**Plantilla de encargo de implementación**
-
-> Lee SPEC.md, tarea [ID], contratos aplicables y archivos [rutas]. Trabaja exclusivamente en [rutas asignadas]. Entrega [resultado observable] con pruebas [IDs]. Respeta el entorno de la etapa. No avances a otra tarea ni cambies contratos compartidos unilateralmente. Indica archivos modificados, comandos, resultados, supuestos y bloqueos. Si necesitas un cambio en otro módulo, informa al coordinador.
-
-**Plantilla para el revisor independiente**
-
-> Revisa la etapa [E] desde un contexto nuevo, en modo de solo lectura sobre el código. Compara la base [referencia] con todos los cambios actuales, incluidos archivos nuevos relevantes. Usa esta especificación, la pauta y el diseño disponibles. No dependas del resumen de los implementadores. Busca ejemplos que contradigan los criterios de aceptación con pruebas locales controladas. Examina mensajes duplicados, cortes entre persistir y notificar, identidad, estados tardíos, permisos excesivos, errores de despliegue, costos y afirmaciones sin evidencia. No uses recursos reales ni ejecutes operaciones destructivas. Por hallazgo entrega severidad, archivo y línea, requisito, reproducción o razonamiento, impacto y prueba de regresión propuesta. Distingue hechos, riesgos e incógnitas. Si no encuentras fallas, indica pruebas realizadas y cobertura faltante.
-
-**Tratamiento de hallazgos**
-
-- **Crítico** — exposición entre empresas, pérdida de datos, ejecución en cuenta equivocada o cargos fuera del alcance aprobado. Detener la operación afectada y corregir.
-- **Alto** — camino principal roto, duplicados, resultado incompleto publicado, permisos críticos o evidencia inválida para un requisito de la etapa. Corregir antes de solicitar cierre.
-- **Medio o bajo** — documentar impacto, prioridad y resolución propuesta. Si se aplaza, dejar constancia del acuerdo y de la etapa responsable.
-
-El coordinador reproduce o contrasta los hallazgos, corrige los confirmados, añade regresiones y solicita al revisor comprobar los puntos críticos o altos. Si hay desacuerdo, registrar evidencia y resolución. No declarar una etapa lista con hallazgos críticos o altos abiertos. Informar bloqueos aunque impidan cerrar la etapa.
-
-## 7. Registro de entregas y feedback
+## 6. Registro de entregas y feedback
 
 Para retomar el proyecto localizar la primera etapa sin aceptar. Si está esperando feedback, presentar lo pendiente al equipo antes de avanzar. No confundir un visto bueno de una tarea con autorización para pasar a AWS.
 
@@ -326,7 +297,7 @@ Próxima tarea habilitada
 - **A2** — `python scripts/ingesta.py --verificar` creó `36a03e60-8ec3-4603-9e5c-886b0cc5434e`. POST 202, mismo ID al repetir, reserva e índice en DynamoDB, PUT 200, contenido idéntico y ObjectCreated para `raw/empresa_a/36a03e60-8ec3-4603-9e5c-886b0cc5434e/original.wav`. Inspección sin consumir la cola.
 - **A3** — 403 al alterar Content-Type firmado, 409 al cambiar metadatos, 412 en el segundo PUT. Original intacto. Ningún aviso de la clave fuera de raw/ en la ventana de cinco segundos.
 - **A4** — empresa inyectada 400, exceso de tamaño 413 y formato no admitido 415, sin URL. Pasaron 21 pruebas de backend y 4 de aislamiento.
-- **Revisión adversarial** — el revisor Sol detectó que las firmas se aceptaban sin validación por defecto. Verificó en código la activación de AUTH y la prueba negativa, posteriormente aprobada en la ejecución integrada. Se aislaron perfiles, persistencia y Docker, se verificaron servicios de logs y STS, se añadió registro estructurado sin URL y se corrigió la diferencia del segundo plan con logs explícitos de API Gateway.
+- **Validación de firmas** — Se activó AUTH y se comprobó el rechazo de firmas inválidas en la ejecución integrada. Se aislaron perfiles, persistencia y Docker, se verificaron servicios de logs y STS, se añadió registro estructurado sin URL y se corrigió la diferencia del segundo plan con logs explícitos de API Gateway.
 - **Pendiente del equipo** — probar una carga propia, confirmar formato y límites, y dar feedback antes de E2. La identidad es fija hasta E3. No se ha medido Whisper ni probado autorización multiempresa.
 
 
@@ -339,11 +310,11 @@ Próxima tarea habilitada
 - Prueba local de CPU con voz Paulina de macOS, texto ficticio de facturación. WAV de 7,416 s procesado en 1,83 s en frío y 0,89 s en caliente. Cinco repeticiones en 42,082 s generaron ventanas de 28,936 y 17,146 s en 2,65 s, pico del proceso 482 MiB. Valores de un ensayo sin colas. WAV intermedios en memoria y ninguna escritura temporal de segmentos en el handler. Se observó una confusión puntual entre «y» y «sin» en el audio largo. No se ha medido precisión con grabaciones reales.
 - B1–B3 comprobados con pruebas de texto y B1 además con audio. B4–B8 comprobados con Moto y fallos inducidos, incluidos índices repetidos y desordenados, publicación interrumpida, conservación de v1, conflicto, WAV inválido y duración excesiva. 54 pruebas de backend y 4 de aislamiento aprobadas. Regresiones A2–A4, formato y validate aprobados. Último plan sin diferencias.
 - B9 — comando `python scripts/demo.py --audio infra/ministack/build/varios.wav --esperar-reclamo`. ID `4f9a3fd5-39fd-4db6-bd50-8a2c8d008e67`, tema facturación, frase «cobraron dos veces» detectada 5 veces. SQLite sobre Parquet pasó de 3 llamadas y 2 reclamos a 4 y 3. Tras reentrega se mantuvieron 4 y 3 con el ID una vez y versión 1. Los valores son específicos de esa ejecución.
-- Revisión independiente Sol — se corrigió la deriva de relojes en cortes y la pérdida de palabras cuando ambos lados reconocían una frase anterior. Se probaron ±20 ms, «Su saldo vence» y repeticiones legítimas. B9 revisa mensajes invisibles, DLQ, igualdad de GET y SQL. Se corrigió la colisión S3 de distinto tamaño. El rol incluye lectura acotada al prefijo de parciales. El comportamiento ante objetos ausentes debe verificarse con IAM efectivo en E3 y AWS en E4.
+- Se corrigió la deriva de relojes en cortes y la pérdida de palabras cuando ambos lados reconocían una frase anterior. Se probaron ±20 ms, «Su saldo vence» y repeticiones legítimas. B9 revisa mensajes invisibles, DLQ, igualdad de GET y SQL. Se corrigió la colisión S3 de distinto tamaño. El rol incluye lectura acotada al prefijo de parciales. El comportamiento ante objetos ausentes debe verificarse con IAM efectivo en E3 y AWS en E4.
 - Límites — identidad local fija, SDK de prueba, sin aislamiento efectivo acreditado. En E3 falta conciliar fallos persistentes que agoten reintentos y alertar por DLQ. Hasta entonces un fallo persistente puede dejar el intento en estado intermedio. La versión anterior sigue disponible. Esperar la decisión del equipo antes de E3.
 
 ### E3 · Resultado del ensayo y cambio de motor
 
 - Verificados C1–C5 con dos empresas, JWT, denegaciones, DLQ, cierres concurrentes, B9 y estado nuevo de Terraform. Ver [IAM](infra/IAM.md) y [recuperación](scripts/recuperacion.py).
-- Revisión adversarial de la cola compartida. Se corrigieron el salto de verificaciones y la carrera entre éxito y vencimiento. Se añadieron pruebas de ambos casos, de envío interrumpido y de conflicto de trabajo. El revisor confirmó las correcciones.
+- **Cola compartida.** Se corrigieron el salto de verificaciones y la carrera entre éxito y vencimiento. Se añadieron pruebas de ambos casos, de envío interrumpido y de conflicto de trabajo.
 - El equipo autorizó cambiar el motor en AWS. La implementación de la ruta gestionada se validó con dobles de prueba y planes simulados. No se desplegó en AWS. El acceso real, la calidad de Transcribe y el costo siguen pendientes de E4.
