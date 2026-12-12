@@ -1,0 +1,11 @@
+WITH grupos AS (
+  SELECT fecha, categoria, tema,
+         COUNT(*) AS llamadas,
+         COUNT(CASE WHEN categoria = 'reclamo' THEN 1 END) AS reclamos
+  FROM "${base}"."llamadas"
+  WHERE company_id = 'empresa_a' AND fecha IN (${fechas})
+  GROUP BY fecha, categoria, tema
+)
+SELECT fecha, categoria, tema, llamadas, reclamos,
+       ROUND(100.0 * SUM(reclamos) OVER () / SUM(llamadas) OVER (), 1) AS porcentaje
+FROM grupos
