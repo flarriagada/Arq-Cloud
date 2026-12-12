@@ -74,14 +74,18 @@ locals {
       ])
     }
     cierre = {
-      handler         = "backend.flujo.cierre"
-      timeout         = local.timeout_flujo.cierre
-      entorno         = { TRANSCRIPTION_PROVIDER = var.transcription_provider }
+      handler = "backend.flujo.cierre"
+      timeout = local.timeout_flujo.cierre
+      entorno = merge({ TRANSCRIPTION_PROVIDER = var.transcription_provider },
+      local.transcribe ? { GLUE_JOB_NAME = "${var.prefijo}-etl" } : {})
       permisos_dynamo = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
-      permisos = [
+      permisos = concat([
         { Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.audio.arn}/partials/*" },
         { Action = ["s3:GetObject", "s3:PutObject"], Resource = "${aws_s3_bucket.audio.arn}/processed/*" },
-      ]
+        ], local.transcribe ? [{
+          Action   = ["glue:StartJobRun", "glue:GetJobRuns"]
+          Resource = "arn:${local.arn[1]}:glue:${local.arn[3]}:${local.arn[4]}:job/${var.prefijo}-etl"
+      }] : [])
     }
     consulta = {
       handler         = "backend.consulta.handler"
@@ -149,7 +153,7 @@ resource "aws_iam_role_policy" "flujo" {
         Effect    = "Allow"
         Action    = ["s3:ListBucket"]
         Resource  = aws_s3_bucket.audio.arn
-        Condition = { StringLike = { "s3:prefix" = "partials/*" } }
+        Condition = { StringLike = { "s3:prefix" = local.transcribe ? ["partials/*", "raw/*", "transcribe/*"] : ["partials/*"] } }
       } if each.key == identidad],
       [for funcion, cola in local.consumidores : {
         Effect   = "Allow"
@@ -170,7 +174,7 @@ resource "aws_lambda_function" "flujo" {
   source_code_hash               = filebase64sha256(var.lambda_zip)
   timeout                        = each.value.timeout
   memory_size                    = each.key == "transcripcion" ? 1024 : 256
-  reserved_concurrent_executions = contains(keys(local.consumidores), each.key) ? 1 : -1
+  reserved_concurrent_executions = !local.transcribe && contains(keys(local.consumidores), each.key) ? 1 : -1
 
   environment {
     variables = merge(local.entorno_flujo, each.value.entorno)
@@ -184,4 +188,12 @@ resource "aws_lambda_event_source_mapping" "flujo" {
   event_source_arn = each.value
   function_name    = aws_lambda_function.flujo[each.key].arn
   batch_size       = 1
+
+  # Limitar el consumidor sin reservar capacidad de la cuenta personal.
+  dynamic "scaling_config" {
+    for_each = local.transcribe ? [1] : []
+    content {
+      maximum_concurrency = 2
+    }
+  }
 }

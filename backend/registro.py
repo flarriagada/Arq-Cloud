@@ -48,7 +48,10 @@ def cliente_rol(servicio):
     if (os.getenv("TRANSCRIPTION_PROVIDER") != "transcribe"
             or "LOCAL_ENDPOINT" in os.environ or "PUBLIC_ENDPOINT" in os.environ):
         raise ValueError("Configuración de AWS incompatible")
-    return boto3.client(servicio, config=Config(signature_version="s3v4") if servicio == "s3" else None)
+    # Firmar el host regional desde el inicio. Un PUT firmado no puede seguir
+    # el 307 del dominio global de un bucket recién creado.
+    config = Config(signature_version="s3v4", s3={"addressing_style": "virtual"}) if servicio == "s3" else None
+    return boto3.client(servicio, config=config)
 
 
 def cliente_local(servicio, url):
@@ -234,6 +237,10 @@ def registrar(event):
         return respuesta(503, {"error": "Registro temporalmente no disponible."})
 
 
+LOG = logging.getLogger(__name__)
+LOG.setLevel(logging.INFO)
+
+
 def handler(event, context):
     inicio = monotonic()
     respuesta_http = registrar(event)
@@ -242,5 +249,5 @@ def handler(event, context):
                duracion_ms=round((monotonic() - inicio) * 1000))
     if "call_id" in datos:
         log.update(call_id=datos["call_id"], estado=datos["estado"])
-    logging.getLogger(__name__).info(json.dumps(log))
+    LOG.info(json.dumps(log))
     return respuesta_http

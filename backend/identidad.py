@@ -1,4 +1,5 @@
 """Autorización de claims ya verificados por el autorizador Cognito de API Gateway REST."""
+from datetime import datetime, timezone
 import json
 import os
 import re
@@ -9,6 +10,16 @@ class AccesoDenegado(Exception):
     def __init__(self, estado=401):
         self.estado = estado
         super().__init__("Acceso denegado.")
+
+
+def instante_claim(valor):
+    """Ministack entrega epoch y API Gateway REST puede enviar una fecha UTC."""
+    if type(valor) is int or (isinstance(valor, str) and re.fullmatch(r"[0-9]+", valor)):
+        return int(valor)
+    if not isinstance(valor, str) or not re.fullmatch(
+            r"[A-Za-z]{3} [A-Za-z]{3} [0-9]{2} [0-9:]{8} (UTC|GMT) [0-9]{4}", valor):
+        raise ValueError("Fecha de autorización inválida")
+    return datetime.strptime(valor, "%a %b %d %H:%M:%S %Z %Y").replace(tzinfo=timezone.utc).timestamp()
 
 
 def empresa_autorizada(evento, operacion):
@@ -28,8 +39,8 @@ def empresa_autorizada(evento, operacion):
         claims = evento["requestContext"]["authorizer"]["claims"]
         if (claims["iss"] != f"https://cognito-idp.{region}.amazonaws.com/{pool}"
                 or claims["token_use"] != "access" or not claims["sub"]
-                or not int(claims["iat"]) <= time.time() < int(claims["exp"])
-                or int(claims.get("nbf", 0)) > time.time()):
+                or not instante_claim(claims["iat"]) <= time.time() < instante_claim(claims["exp"])
+                or instante_claim(claims.get("nbf", 0)) > time.time()):
             raise AccesoDenegado()
         cliente = claims["client_id"]
         if cliente not in cargas.values() and cliente != lectura:

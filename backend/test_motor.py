@@ -4,6 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from backend import consulta, registro
 from backend.test_identidad import CONFIG, contexto
@@ -14,6 +15,14 @@ class MotorTest(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, dict(
             CONFIG, TABLE_NAME="llamadas", AUDIO_BUCKET="audio", TRANSCRIPTION_PROVIDER="transcribe"
         ), clear=True))
+
+    def test_firma_para_el_bucket_regional(self):
+        sesion = registro.boto3.Session(region_name="us-east-2", aws_access_key_id="test",
+                                        aws_secret_access_key="test")
+        with patch.object(registro.boto3, "client", side_effect=sesion.client):
+            url = registro.cliente_rol("s3").generate_presigned_url(
+                "put_object", Params=dict(Bucket="h3-demo-audio", Key="raw/prueba", IfNoneMatch="*"))
+        self.assertEqual(urlsplit(url).hostname, "h3-demo-audio.s3.us-east-2.amazonaws.com")
 
     def test_sin_claves_locales_ni_endpoint_de_prueba(self):
         with patch.object(registro.boto3, "client") as sdk:

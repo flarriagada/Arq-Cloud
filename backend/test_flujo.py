@@ -57,7 +57,8 @@ class FlujoTest(unittest.TestCase):
             TABLE_NAME=TABLA, AUDIO_BUCKET=BUCKET, **CONFIG, LOCAL_ENDPOINT=LOCAL,
             SEGMENTOS_URL=LOCAL + urlsplit(self.segmentos).path, CIERRE_URL=LOCAL + urlsplit(self.cierres).path,
         )))
-        clientes = dict(s3=self.s3, sqs=self.sqs, dynamodb=self.dynamo)
+        self.glue = Mock()
+        clientes = dict(s3=self.s3, sqs=self.sqs, dynamodb=self.dynamo, glue=self.glue)
         self.enterContext(patch.object(registro, "cliente_local", side_effect=lambda s, _: clientes[s]))
         self.enterContext(patch.object(consulta, "cliente_local", side_effect=lambda s, _: clientes[s]))
 
@@ -104,6 +105,68 @@ class FlujoTest(unittest.TestCase):
         with patch.object(flujo.audio, "transcribir", return_value=texto):
             flujo.transcripcion(sqs(mensaje), None)
         return self.mensajes(self.cierres)[0]
+
+    @patch.dict(os.environ, GLUE_JOB_NAME="demo-etl")
+    def test_etl_automatico_duplicado(self):
+        _, segmento = self.comenzar()
+        evento = sqs(self.transcribir(segmento, "Me cobraron dos veces"))
+        self.glue.start_job_run.return_value = {"JobRunId": "jr_1"}
+        self.assertEqual(flujo.cierre(evento, None)["estado"], "COMPLETED")
+        self.assertEqual(flujo.cierre(evento, None)["estado"], "DUPLICATE")
+        self.glue.start_job_run.assert_called_once()
+        args = self.glue.start_job_run.call_args.kwargs
+        self.assertEqual(args["JobName"], "demo-etl")
+        self.assertEqual(args["Arguments"]["--empresa"], EMPRESA)
+        self.assertEqual(args["Arguments"]["--fecha"], FECHA)
+        self.assertEqual(self.estado()["etl_job_run_id"], "jr_1")
+        self.assertNotIn("etl_turno", self.estado())
+
+    @patch.dict(os.environ, GLUE_JOB_NAME="demo-etl")
+    def test_etl_ocupado_agrupa_cierres(self):
+        _, segmento = self.comenzar()
+        primero = sqs(self.transcribir(segmento, "Me cobraron dos veces"))
+        ocupado = ClientError({"Error": {"Code": "ConcurrentRunsExceededException"}}, "StartJobRun")
+        self.glue.start_job_run.side_effect = [ocupado, {"JobRunId": "jr_2"}]
+        with self.assertRaisesRegex(flujo.ErrorFlujo, "ETL_OCUPADO"):
+            flujo.cierre(primero, None)
+        self.assertEqual(self.estado()["estado"], "COMPLETED")
+        anterior = self.call_id
+        self.tabla.delete_item(Key=dict(company_id=EMPRESA, registro_id="IDEMPOTENCIA#prueba"))
+        _, segmento = self.comenzar()
+        segundo = sqs(self.transcribir(segmento, "Necesito ayuda"))
+        flujo.cierre(segundo, None)
+        self.assertNotEqual(anterior, self.call_id)
+        self.assertEqual(self.estado()["etl_job_run_id"], "jr_2")
+        flujo.cierre(primero, None)
+        self.call_id = anterior
+        self.assertEqual(self.estado()["etl_job_run_id"], "jr_2")
+        self.assertEqual(self.glue.start_job_run.call_count, 2)
+        self.assertEqual(len(self.filas()), 2)
+
+    @patch.dict(os.environ, GLUE_JOB_NAME="demo-etl")
+    def test_etl_recupera_respuesta_perdida(self):
+        _, segmento = self.comenzar()
+        evento = sqs(self.transcribir(segmento, "Me cobraron dos veces"))
+        self.glue.start_job_run.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            flujo.cierre(evento, None)
+        with self.assertRaisesRegex(flujo.ErrorFlujo, "ETL_OCUPADO"):
+            flujo.cierre(evento, None)
+        args = self.glue.start_job_run.call_args.kwargs["Arguments"]
+        self.glue.get_job_runs.return_value = {"JobRuns": [{"Id": "jr_3", "Arguments": args}]}
+        with patch.object(flujo, "time", return_value=flujo.time() + 180):
+            flujo.cierre(evento, None)
+        self.glue.start_job_run.assert_called_once()
+        self.assertEqual(self.estado()["etl_job_run_id"], "jr_3")
+
+    def test_aviso_s3_sin_version_acepta_null(self):
+        evento = self.reservar(wav(8000))["Records"][0]
+        esperado = flujo.evento_s3(evento, BUCKET)
+        evento["s3"]["object"]["versionId"] = None
+        self.assertEqual(flujo.evento_s3(evento, BUCKET), esperado)
+        evento["s3"]["object"]["versionId"] = ""
+        with self.assertRaises(flujo.ErrorFlujo):
+            flujo.evento_s3(evento, BUCKET)
 
     def test_b4_segmentos_fuera_de_orden_y_repetidos(self):
         fragmentos = [wav(480000, 1), wav(480000, 2), wav(8000, 3)]

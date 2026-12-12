@@ -239,7 +239,7 @@ def evento_s3(aviso, bucket):
                 or type(longitud) is not int or longitud < 0):
             raise ValueError
         huella = dict(etag=etag, bytes=longitud)
-        if "versionId" in objeto:
+        if objeto.get("versionId") is not None:
             ver = objeto["versionId"]
             if not isinstance(ver, str) or not re.fullmatch(r"[!-~]{1,1024}", ver):
                 raise ValueError
@@ -567,11 +567,78 @@ def tomar_concesion(flujo, llamada, control):
     return token
 
 
+def solicitar_etl(flujo, llamada, control, log):
+    """Agrupa cierres de una empresa y día sin esperar a que termine Glue."""
+    job = os.environ["GLUE_JOB_NAME"]
+    fecha = control["fecha"]
+    sk = f"ETL#{fecha}"
+    esperado = dict(version=llamada.version, estado=COMPLETED)
+    turno = control["etl_turno"]
+    if not turno:
+        # Una caída entre ADD y el guardado puede dejar huecos, nunca perder un cierre.
+        respuesta = flujo.dynamo.update_item(
+            TableName=flujo.tabla,
+            Key=registro.atributos(dict(company_id=llamada.empresa, registro_id=sk)),
+            UpdateExpression="SET tipo = :tipo, bloqueo = if_not_exists(bloqueo, :cero) ADD revision_etl :uno",
+            ExpressionAttributeValues=registro.atributos({":tipo": "etl", ":cero": 0, ":uno": 1}),
+            ReturnValues="UPDATED_NEW",
+        )
+        turno = int(respuesta["Attributes"]["revision_etl"]["N"])
+        if not flujo.actualizar(llamada, llamada.control, dict(etl_turno=turno), dict(esperado, etl_turno=0)):
+            raise ErrorFlujo("ETL_TURNO_CAMBIO")
+
+    lote = flujo.leer(llamada, sk)
+    if lote.get("lanzada", 0) < turno:
+        ahora = int(time())
+        if lote["bloqueo"] > ahora:
+            raise ErrorFlujo("ETL_OCUPADO")
+        # El bloqueo dura más que la Lambda. El siguiente mensaje recupera un
+        # StartJobRun con respuesta perdida por su identificador de solicitud.
+        revision = lote.get("objetivo", lote["revision_etl"])
+        solicitud = lote.get("solicitud") or str(uuid4())
+        reserva = dict(bloqueo=ahora + 60, solicitud=solicitud, objetivo=revision)
+        previo = dict(bloqueo=lote["bloqueo"], revision_etl=lote["revision_etl"])
+        if "lanzada" in lote:
+            previo["lanzada"] = lote["lanzada"]
+        if not flujo.actualizar(llamada, sk, reserva, previo,
+                                ausentes=() if "lanzada" in lote else ("lanzada",)):
+            raise ErrorFlujo("ETL_OCUPADO")
+        glue = flujo.cliente("glue")
+        run = None
+        if lote.get("solicitud"):
+            anteriores = glue.get_job_runs(JobName=job, MaxResults=50)["JobRuns"]
+            run = next((r["Id"] for r in anteriores
+                        if r.get("Arguments", {}).get("--solicitud") == lote["solicitud"]), None)
+        if not run:
+            try:
+                run = glue.start_job_run(JobName=job, Arguments={
+                    "--empresa": llamada.empresa, "--fecha": fecha, "--solicitud": solicitud,
+                })["JobRunId"]
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] != "ConcurrentRunsExceededException":
+                    raise
+                flujo.actualizar(llamada, sk, dict(bloqueo=0), dict(solicitud=solicitud),
+                                 quitar=("solicitud", "objetivo"))
+                raise ErrorFlujo("ETL_OCUPADO") from None
+        lote = dict(lanzada=revision, etl_job_run_id=run, bloqueo=0)
+        if not flujo.actualizar(llamada, sk, lote, dict(solicitud=solicitud),
+                                quitar=("solicitud", "objetivo")):
+            raise ErrorFlujo("ETL_RESERVA_PERDIDA")
+        if revision < turno:
+            raise ErrorFlujo("ETL_LOTE_ANTERIOR")
+
+    log["etl_job_run_id"] = lote["etl_job_run_id"]
+    flujo.actualizar(llamada, llamada.control, dict(etl_job_run_id=lote["etl_job_run_id"]),
+                     dict(esperado, etl_turno=turno), quitar=("etl_turno",))
+
+
 def procesar_cierre(flujo, mensaje, log):
     llamada, control, intento = contexto_segmento(flujo, mensaje, TRANSCRITO, log)
     if intento is None:
         return "STALE"
     if control["estado"] in ETAPAS_TERMINALES:
+        if control["estado"] == COMPLETED and "etl_turno" in control:
+            solicitar_etl(flujo, llamada, control, log)
         return "DUPLICATE"
     if control["estado"] not in {TRANSCRIBING, ANALYZING}:
         raise ErrorFlujo("ESTADO_CIERRE_INVALIDO")
@@ -603,8 +670,11 @@ def procesar_cierre(flujo, mensaje, log):
         publicar_resultado(flujo.dynamo, flujo.tabla, resultado, empresa_autorizada=llamada.empresa,
                            call_id=llamada.call_id, fecha_llamada=control["fecha"], version=llamada.version)
         cambios = dict(estado=COMPLETED, ultima_version_valida=llamada.version)
-        if not flujo.actualizar(llamada, llamada.control, cambios, esperado,
-                                  quitar=("concesion_id", "concesion_hasta")):
+        quitar = ("concesion_id", "concesion_hasta")
+        if os.getenv("GLUE_JOB_NAME"):
+            cambios["etl_turno"] = 0
+            quitar += ("etl_job_run_id",)
+        if not flujo.actualizar(llamada, llamada.control, cambios, esperado, quitar=quitar):
             raise ErrorFlujo("CONCESION_PERDIDA")
     except Exception:
         # Un error normal libera la concesión. Si el proceso muere, expira por tiempo.
@@ -613,6 +683,8 @@ def procesar_cierre(flujo, mensaje, log):
         except ClientError:
             LOG.warning("No fue posible liberar la concesión del cierre; expirará automáticamente.")
         raise
+    if "etl_turno" in cambios:
+        solicitar_etl(flujo, llamada, dict(control, **cambios), log)
     return COMPLETED
 
 

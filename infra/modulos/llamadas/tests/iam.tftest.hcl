@@ -86,6 +86,26 @@ run "transcribe" {
     entorno_registro       = {}
   }
   assert {
+    condition = (
+      aws_lambda_function.flujo["cierre"].environment[0].variables.GLUE_JOB_NAME == "h3-demo-etl" &&
+      jsondecode(aws_sqs_queue.procesamiento["cierre"].redrive_policy).maxReceiveCount == 10 &&
+      anytrue([for s in jsondecode(aws_iam_role_policy.flujo["cierre"].policy).Statement :
+        s.Action == ["glue:StartJobRun", "glue:GetJobRuns"] && s.Resource == "arn:aws:glue:us-east-1:123456789012:job/h3-demo-etl"
+      ])
+    )
+    error_message = "El cierre debe poder iniciar y recuperar solo el job del proyecto."
+  }
+  assert {
+    condition = (
+      !aws_s3_bucket.audio.force_destroy &&
+      aws_api_gateway_stage.llamadas.stage_name == "demo" &&
+      length(aws_api_gateway_stage.llamadas.access_log_settings) == 0 &&
+      alltrue([for funcion in values(aws_lambda_function.flujo) : funcion.reserved_concurrent_executions == -1]) &&
+      alltrue([for ruta in values(aws_lambda_event_source_mapping.flujo) : ruta.scaling_config[0].maximum_concurrency == 2])
+    )
+    error_message = "Proteger el bucket y limitar cada consumidor SQS sin reservar concurrencia ni modificar el rol regional de logs."
+  }
+  assert {
     condition = alltrue([
       for nombre in ["segmentacion", "transcripcion", "cierre"] :
       aws_lambda_function.flujo[nombre].environment[0].variables.TRANSCRIPTION_PROVIDER == "transcribe"

@@ -1,6 +1,6 @@
 locals {
   nombre_registro = "${var.prefijo}-registro"
-  etapa_api       = "local"
+  etapa_api       = local.transcribe ? "demo" : "local"
 }
 
 resource "aws_cloudwatch_log_group" "registro" {
@@ -140,18 +140,29 @@ resource "aws_api_gateway_deployment" "llamadas" {
   }
 }
 
+moved {
+  from = aws_cloudwatch_log_group.api
+  to   = aws_cloudwatch_log_group.api[0]
+}
+
 resource "aws_cloudwatch_log_group" "api" {
+  count             = local.transcribe ? 0 : 1
   name              = "/h3/${var.prefijo}/api"
   retention_in_days = 7
 }
 
 resource "aws_api_gateway_stage" "llamadas" {
-  access_log_settings {
-    destination_arn = aws_cloudwatch_log_group.api.arn
-    format = jsonencode({
-      requestId = "$context.requestId"
-      status    = "$context.status"
-    })
+  # En la cuenta personal se usan los logs de las funciones de API. Habilitar
+  # los de Gateway requeriría gestionar el rol regional compartido de la cuenta.
+  dynamic "access_log_settings" {
+    for_each = aws_cloudwatch_log_group.api
+    content {
+      destination_arn = access_log_settings.value.arn
+      format = jsonencode({
+        requestId = "$context.requestId"
+        status    = "$context.status"
+      })
+    }
   }
 
   rest_api_id   = aws_api_gateway_rest_api.llamadas.id

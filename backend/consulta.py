@@ -103,6 +103,10 @@ def consultar(event):
         return respuesta(503, {"error": "Consulta temporalmente no disponible."})
 
 
+LOG = logging.getLogger(__name__)
+LOG.setLevel(logging.INFO)
+
+
 def handler(event, context):
     inicio = monotonic()
     respuesta_http = consultar(event)
@@ -111,5 +115,5 @@ def handler(event, context):
     if codigo == 200:
         cuerpo = json.loads(respuesta_http["body"])
         datos.update({campo: cuerpo[campo] for campo in ("call_id", "version", "estado")})
-    logging.getLogger(__name__).info(json.dumps(datos))
+    LOG.info(json.dumps(datos))
     return respuesta_http

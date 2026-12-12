@@ -26,6 +26,18 @@ def contexto(operacion, empresa="empresa_a", **cambios):
 
 @patch.dict(os.environ, CONFIG)
 class IdentidadTest(unittest.TestCase):
+    @patch("backend.identidad.time.time", return_value=1797031958)
+    def test_fechas_gateway_rest(self, _):
+        inicio = "Fri Dec 11 23:32:33 UTC 2026"
+        fin = "Sat Dec 12 00:32:33 GMT 2026"
+        for op in ("carga", "consulta"):
+            ctx = contexto(op, iat=inicio, exp=fin)
+            self.assertEqual(empresa_autorizada(dict(requestContext=ctx), op), "empresa_a")
+            for cambios in (dict(exp=inicio), dict(iat=fin), dict(nbf=fin),
+                            dict(exp=fin.replace("GMT", "PST")), dict(iat=False)):
+                with self.assertRaises(AccesoDenegado):
+                    empresa_autorizada(dict(requestContext=contexto(op, **cambios)), op)
+
     def test_contexto_verificado_obligatorio(self):
         for cambios in [dict(exp="1"), dict(iat="9999999999"), dict(nbf="9999999999"),
                         dict(iss="otro"), dict(client_id="otro"), dict(token_use="id"),

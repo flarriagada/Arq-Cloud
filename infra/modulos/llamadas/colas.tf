@@ -18,7 +18,7 @@ resource "aws_sqs_queue" "procesamiento" {
 
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.procesamiento_dlq[each.key].arn
-    maxReceiveCount     = 5
+    maxReceiveCount     = local.transcribe && each.key == "cierre" ? 10 : 5
   })
 }
 
