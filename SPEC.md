@@ -34,10 +34,10 @@ La unidad de entrega es una capacidad observable de extremo a extremo. Cada etap
 | Referencia | Qué se conserva | Qué falta conectar |
 |---|---|---|
 | [Publicador](backend/resultados.py) y [pruebas](backend/test_resultados.py) | Transacción DynamoDB de identidad y versión, validación y reintentos idénticos | Identidad confiable, asignación de versión, invocación desde el cierre |
-| [Contrato](backend/README.md) y [traspaso](analitica/docs/TRASPASO.md) | Esquema de resultados y operación de demo | Registro de la llamada, objetos y estado del procesamiento |
+| [Contrato](backend/README.md) y [analítica](analitica/README.md) | Esquema de resultados y operación de demo | Registro de la llamada, objetos y estado del procesamiento |
 | [Módulo Terraform](analitica/infra/modulo/main.tf) y [salidas](analitica/infra/modulo/outputs.tf) | Bucket analítico, Glue, catálogo, Athena y políticas según entorno | Inyectar nombre y ARN de la tabla integrada |
 | [ETL](analitica/src/etl.py), [SQL](analitica/sql/resumen.sql) y [operación](analitica/operacion/demostrar.py) | Última versión válida, Parquet, consulta por empresa, día e ID | Usar llamadas reales del flujo, serializar escrituras por partición |
-| [Evidencia local](analitica/docs/Evidencia-Ministack.txt) | Dos recursos aplicados y consulta de datos ficticios con SQLite | Verificar la cadena real en ambos entornos |
+| Evidencia local | Dos recursos aplicados y consulta de datos ficticios con SQLite | Verificar la cadena real en ambos entornos |
 
 Conservar las raíces aisladas de [ensayo y AWS](analitica/infra/LEEME.md). No administrar un recurso desde dos estados de Terraform. No mezclar datos sembrados con la tabla integrada. No modificar el contrato del publicador para evitar un error de integración.
 

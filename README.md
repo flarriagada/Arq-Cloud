@@ -1,6 +1,6 @@
 # Arq-Cloud · Procesamiento post-llamada
 
-[Especificación y estado de las etapas](SPEC.md) · [Publicador DynamoDB](backend/README.md) · [Analítica](analitica/README.md) · [Integración analítica](analitica/docs/TRASPASO.md)
+[Especificación y estado de las etapas](SPEC.md) · [Publicador DynamoDB](backend/README.md) · [Analítica](analitica/README.md)
 
 [Despliegue AWS](scripts/aws_e4.py) · [Demo en AWS](scripts/demo_aws.py) · [QuickSight](infra/quicksight/README.md)
 

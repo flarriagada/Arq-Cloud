@@ -33,10 +33,9 @@ Este fue el endpoint documentado en el Hito 2. Sustitúyelo si tu instalación l
 
 **Para dar por probado tu bloque local:** observa el 1 → 2 y el ID C03 una vez en la salida final; conserva comando, fecha, motor y salida de TU ensayo. Si no corre, registra en qué paso falla. Este ensayo no prueba el motor Athena ni la ejecución de Glue en la nube. Si la pauta/tu docente exige Athena en el simulador, el modo Athena de operacion/consultar.py permite probarlo con el catálogo adecuado; SQL local no sustituye ese requisito.
 
-### 4 Como seguir
+### 4. Integración
 
-1. Bastián integra el módulo en el Terraform del equipo y comparte nombres de recursos; Joaquín escribe en la tabla de origen una fila con el formato de docs/TRASPASO.md. Pueden hacerlo en paralelo después de tu entrega. Si el backend usa otros nombres, quien lo integra adapta su salida manteniendo el formato publicado.
-2. Cualquiera de los dos sigue docs/TRASPASO.md y ejecuta la analítica antes y después de una **subida real** en el entorno de la demo. No necesitan tu sesión, tus claves ni nueva intervención tuya. Los detalles de infraestructura están en infra/LEEME.md y los modos de verificación en operacion/README.md.
+El backend publica resultados según el [contrato de datos](../backend/README.md). La [demo integrada](../README.md) consulta los datos antes y después de subir la grabación. Consulta los [modos de verificación](operacion/README.md).
 
 ## Cómo encaja con la entrega general
 El flujo completo (audio → cola → Lambda → persistencia), el despliegue conjunto en nube y la defensa se ensayan por separado con el equipo. El bloque de ejemplo local emplea un ETL manual por empresa/día; el módulo AWS declara el job Glue, el catálogo y Athena. No configura un calendario diario ni despliega el resto del backend.

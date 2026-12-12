@@ -1,7 +1,7 @@
 # Publicación de resultados de llamadas (Joaquín)
 
 `resultados.publicar_resultado` implementa el contrato de
-[TRASPASO.md](../analitica/docs/TRASPASO.md). Se invoca al terminar el procesamiento;
+[analítica](../analitica/README.md). Se invoca al terminar el procesamiento;
 no implementa transcripción, recepción de audios, autenticación ni una Lambda.
 La ingesta vive en [registro.py](registro.py), los consumidores en [flujo.py](flujo.py), el audio en [audio.py](audio.py) y la consulta en [consulta.py](consulta.py). La autorización multiempresa vive en [identidad.py](identidad.py). Ver [demo local](../README.md).
 
@@ -99,4 +99,4 @@ python analitica/empezar.py
 Las pruebas usan Moto: comprueban condiciones/transacciones simuladas y pasan
 los resultados guardados por el ETL real. No acreditan una transacción de audio
 real ni un despliegue AWS. La prueba integrada sigue el procedimiento de
-`analitica/docs/TRASPASO.md` una vez conectado el backend y desplegada la tabla.
+[la demo local](../README.md) una vez conectado el backend y desplegada la tabla.
