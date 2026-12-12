@@ -83,7 +83,7 @@ def main():
         env.update(DOCKER_HOST="unix://" + str(ROOT / ".venv/no-docker.sock"),
                    AUTH="true", BIND_HOST="127.0.0.1", MINISTACK_HOST=host, GATEWAY_PORT=str(port),
                    IOT_MTLS_ENABLED="0", LAMBDA_EXECUTOR="local", AWS_ENDPOINT_URL=args.endpoint)
-        return subprocess.call([sys.executable, "-m", "ministack"], env=env, cwd=ROOT)
+        return subprocess.call([sys.executable, str(ROOT / "scripts/ministack_local.py")], env=env, cwd=ROOT)
     ffmpeg = shutil.which("ffmpeg")
     if args.accion in ("plan", "apply", "verificar"):
         from modelo import FIRMAS, PESOS, valido
