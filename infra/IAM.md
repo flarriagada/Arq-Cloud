@@ -15,7 +15,7 @@ Cada Lambda confía solo en `lambda.amazonaws.com`. Puede crear streams y public
 | Registro | GetItem y PutItem | PUT firmado en raw/ | Sin acceso |
 | Segmentación | GetItem, PutItem y UpdateItem | Leer raw/ y, con Whisper, leer y escribir segments/ | Consumir ingesta, enviar a segmentos |
 | Transcripción | GetItem y UpdateItem | Leer y escribir partials/, listar ese prefijo y leer segments/ con Whisper | Consumir segmentos, enviar a cierre |
-| Cierre | GetItem, PutItem y UpdateItem | Leer partials/, leer y escribir processed/ | Consumir cierre |
+| Cierre | GetItem, PutItem y UpdateItem | Leer partials/, leer y escribir processed/ | Consumir cierre. En AWS, StartJobRun y GetJobRuns acotados al job de Glue del proyecto |
 | Consulta | GetItem | Leer processed/ para devolver campos permitidos | Sin acceso |
 
 La relectura de objetos de salida permite comprobar escrituras idempotentes. Consumir una cola implica ReceiveMessage, DeleteMessage y GetQueueAttributes. La cola de ingesta permite envíos de S3 solo desde el ARN y cuenta del bucket. Cada DLQ restringe sus orígenes con `byQueue`. Los buckets tienen bloqueo público y SSE-S3, sin claves KMS de cliente.

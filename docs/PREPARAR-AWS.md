@@ -4,7 +4,24 @@ Actualizada el 11 de diciembre de 2026. Esta guía prepara una cuenta independie
 
 **Objetivo de hoy** — entrar con una identidad personal protegida, saber en qué cuenta están, recibir avisos de gasto y dejar lista la herramienta de acceso. No es necesario subir audios ni desplegar infraestructura. La configuración de una cuenta personal no ocurre automáticamente al clonar este repositorio.
 
-## Antes de abrir AWS
+## Ruta del proyecto con la nueva experiencia de AWS
+
+En AWS Settings → View all projects → Overview → Additional Info, comprobar la región seleccionada. Para este proyecto es Ohio (`us-east-2`). La facturación y el límite de gasto se revisan en AWS Settings → Billing. Para gestionar personas se invita a miembros del equipo. El procedimiento de creación de usuarios IAM que sigue pertenece a la experiencia avanzada y se omite en este proyecto.
+
+Con AWS CLI v2 y uv instalados, el perfil local `arq-cloud` abre el navegador. El alias `arq-terraform` permite al SDK y al proveedor Terraform usar la misma sesión temporal. No guardar credenciales en el repositorio. En un equipo nuevo comprobar primero que los nombres estén libres.
+
+```sh
+aws configure list-profiles
+aws configure set region us-east-2 --profile arq-cloud
+aws login --region us-east-2 --profile arq-cloud
+aws configure set region us-east-2 --profile arq-terraform
+aws configure set credential_process 'aws configure export-credentials --profile arq-cloud --format process' --profile arq-terraform
+aws sts get-caller-identity --profile arq-terraform --query 'length(Account)' --output text
+```
+
+Para renovar la sesión basta repetir el comando de login. Para cerrarla utilizar `aws logout --profile arq-cloud`. El [Agent Toolkit](https://raw.githubusercontent.com/aws/agent-toolkit-for-aws/refs/heads/main/setup-instructions/setup.md) usa us-east-1 para instalar y consultar su catálogo. Esto no cambia la región de los recursos. Continuar con la [guía E4](DESPLIEGUE-E4.md).
+
+## Alternativa para la experiencia avanzada
 
 - Elegir a una persona titular de la cuenta y de la tarjeta. Es quien asume la facturación. Para la demo basta un operador. Los compañeros pueden desarrollar en Ministack sin entrar a la cuenta personal.
 - Tener a mano un correo personal protegido, teléfono, dirección de facturación, tarjeta válida y aplicación de autenticación que genere códigos temporales, por ejemplo Google Authenticator o Microsoft Authenticator.
@@ -34,7 +51,7 @@ Si ya tienes una cuenta, no abras otra. Ve al apartado 2. Si entras con Google o
 2. Arriba a la derecha abre el menú de la cuenta y pulsa **Security credentials**. Busca **Multi-factor authentication (MFA)** y selecciona **Assign MFA device** o **Add MFA**.
 3. Nombra el dispositivo `root-telefono`, elige **Authenticator app** y continúa. Pulsa **Show QR code**. En el teléfono abre el autenticador, pulsa **+** y escanea el código. No guardes el QR en una carpeta compartida.
 4. En AWS escribe el código vigente en el primer campo. Espera al siguiente código y escríbelo en el segundo si te solicita dos. Pulsa **Add MFA**. Comprueba que el dispositivo figure en la lista. Si tienes otro dispositivo seguro, registra también un método de respaldo.
-5. En el menú de cuenta copia en una nota privada el **Account ID** de 12 dígitos. En el selector de región elige **United States (N. Virginia) / us-east-1**. Si el servicio indica Global, vuelve al inicio de la consola para ver el selector. La región de despliegue es independiente del país de facturación.
+5. En el menú de cuenta copia en una nota privada el **Account ID** de 12 dígitos. En el selector de región elige **United States (Ohio) / us-east-2**. Si el servicio indica Global, vuelve al inicio de la consola para ver el selector. La región de despliegue es independiente del país de facturación.
 6. Verifica que sigues teniendo acceso al correo y teléfono de recuperación. No crees claves de acceso para root.
 
 [Guía oficial de MFA](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_enable_virtual.html)
@@ -77,25 +94,25 @@ aws --version
 aws configure list-profiles
 ```
 
-3. Debe aparecer `aws-cli/2.32.0` o una versión posterior. Si no reconoce el comando, cierra y vuelve a abrir Terminal. Si ya hay perfiles llamados `arq-login` o `arq-cloud`, no los sobrescribas. Elige nombres libres y sustitúyelos de forma consistente en las órdenes siguientes.
+3. Debe aparecer `aws-cli/2.32.0` o una versión posterior. Si no reconoce el comando, cierra y vuelve a abrir Terminal. Si ya hay perfiles llamados `arq-cloud` o `arq-terraform`, no los sobrescribas. Elige nombres libres y sustitúyelos de forma consistente en las órdenes siguientes.
 4. Comprueba que el navegador predeterminado tenga abierta la sesión de `arq-operador`. Limpia posibles variables heredadas solo para esta ventana de Terminal y comienza el acceso.
 
 ```sh
 unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_ENDPOINT_URL AWS_ENDPOINT_URL_STS
-aws login --profile arq-login --region us-east-1
+aws login --profile arq-cloud --region us-east-2
 ```
 
-5. Si pide región escribe `us-east-1`. En el navegador verifica la cuenta y el usuario antes de autorizar. Si aparece root, cancela e inicia sesión como operador. Vuelve a Terminal cuando termine.
+5. Si pide región escribe `us-east-2`. En el navegador verifica la cuenta y el usuario antes de autorizar. Si aparece root, cancela e inicia sesión como operador. Vuelve a Terminal cuando termine.
 6. Crea un segundo perfil que permita a Terraform y boto3 pedir las credenciales temporales a la CLI. No ejecutes el comando interior por separado, porque imprimiría credenciales.
 
 ```sh
-aws configure set region us-east-1 --profile arq-cloud
-aws configure set credential_process 'aws configure export-credentials --profile arq-login --format process' --profile arq-cloud
-aws sts get-caller-identity --profile arq-cloud --region us-east-1
+aws configure set region us-east-2 --profile arq-terraform
+aws configure set credential_process 'aws configure export-credentials --profile arq-cloud --format process' --profile arq-terraform
+aws sts get-caller-identity --profile arq-terraform --region us-east-2
 ```
 
 7. En la salida, **Account** debe coincidir con tus 12 dígitos. **Arn** debe terminar en `user/arq-operador`. Si termina en `:root` o aparece otra cuenta, detente. La prueba consulta tu identidad. No acredita que Terraform pueda crear recursos.
-8. Cierra el acceso local cuando termines con `aws logout --profile arq-login` y cierra la sesión web. Cuando expire el acceso, repite el paso 4 y la consulta de identidad del paso 6. Los perfiles quedan en el Mac, fuera de Git.
+8. Cierra el acceso local cuando termines con `aws logout --profile arq-cloud` y cierra la sesión web. Cuando expire el acceso, repite el paso 4 y la consulta de identidad del paso 6. Los perfiles quedan en el Mac, fuera de Git.
 
 [Instalación en Mac](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) · [Inicio mediante navegador y compatibilidad con herramientas anteriores](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html) · [Comprobación de identidad](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html)
 
@@ -106,7 +123,7 @@ aws sts get-caller-identity --profile arq-cloud --region us-east-1
 - [ ] Operador individual sin claves permanentes. Si se probó la CLI, la identidad coincide.
 - [ ] El equipo sabe quién hará el despliegue. No se han compartido secretos.
 
-No crear manualmente buckets, colas, Lambdas, ECR, tablas, Cognito, Glue, Athena, redes, NAT Gateway o QuickSight. En E4 se comprobarán disponibilidad del plan, permisos específicos, imagen de procesamiento, cálculo de costos, plan de Terraform y limpieza. No apuntar los scripts de Ministack a la cuenta personal. El directorio actual de AWS de analítica tampoco despliega el backend completo.
+No crear manualmente buckets, colas, Lambdas, ECR, tablas, Cognito, Glue, Athena, redes, NAT Gateway o QuickSight. En E4 se comprobarán disponibilidad del plan, permisos específicos, paquete ZIP de Lambda, cálculo de costos, plan de Terraform y limpieza. No apuntar los scripts de Ministack a la cuenta personal. La [raíz integrada de E4](DESPLIEGUE-E4.md) es independiente del directorio de AWS de analítica.
 
 ## 7. Si la pantalla no coincide
 
