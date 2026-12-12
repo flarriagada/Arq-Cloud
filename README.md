@@ -2,7 +2,7 @@
 
 [Especificación y estado de las etapas](SPEC.md) · [Publicador DynamoDB](backend/README.md) · [Analítica](analitica/README.md) · [Integración analítica](analitica/docs/TRASPASO.md)
 
-[Preparar la cuenta AWS sin desplegar](docs/PREPARAR-AWS.md) · [Guía de despliegue y limpieza](docs/DESPLIEGUE-E4.md) · [Presupuesto](docs/COSTOS-E4.md)
+[Despliegue AWS](scripts/aws_e4.py) · [Demo en AWS](scripts/demo_aws.py) · [QuickSight](infra/quicksight/README.md)
 
 ## E4A · Preparación sin acceso a la cuenta
 
@@ -13,13 +13,13 @@ python -m pip install -r requirements-aws.txt
 python scripts/aws_e4.py preparar
 ```
 
-Este comando comprueba el ZIP y los planes simulados de la [raíz integrada](infra/aws/main.tf). El despliegue real requiere una cuenta y un presupuesto aprobados. Usar la [guía de E4](docs/DESPLIEGUE-E4.md) para distinguir los comandos locales de las operaciones facturables.
+Este comando comprueba el ZIP y los planes simulados de la [raíz integrada](infra/aws/main.tf). El despliegue real requiere una cuenta y un presupuesto aprobados.
 
-En AWS, la Lambda de cierre inicia Glue al completar una llamada. El resumen se puede consultar antes de que termine la publicación en Parquet. Ver la [comprobación de Glue y Athena](docs/DESPLIEGUE-E4.md#4c--comprobar-la-publicación).
+En AWS, la Lambda de cierre inicia Glue al completar una llamada. El resumen se puede consultar antes de que termine la publicación en Parquet.
 
 ## E3 · Llamadas autenticadas en Ministack
 
-[Guion de una sesión y resultados](docs/ENSAYO-E3.md) · [Permisos IAM](infra/IAM.md) · [Recuperación](docs/RECUPERACION.md)
+[Ensayo local](scripts/ensayo_e3.py) · [Permisos IAM](infra/IAM.md) · [Recuperación](scripts/recuperacion.py)
 
 Para repetir C1–C4 con el entorno local actualizado y el reclamo sintético preparado, ejecutar `python scripts/ensayo_e3.py`. Si vienes de E2, repetir plan y apply antes del ensayo para incorporar Cognito y los nuevos handlers. C5 se realiza con un servidor y estado nuevos según el guion.
 

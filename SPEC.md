@@ -47,7 +47,7 @@ Conservar las raíces aisladas de [ensayo y AWS](analitica/infra/LEEME.md). No a
 
 ### 3.1 Recorrido local y responsabilidades
 
-La variante gestionada de E4 se describe en el [contrato de motores](docs/ENSAYO-E3.md).
+La variante gestionada de E4 utiliza [Amazon Transcribe](backend/transcribe.py).
 
 ```text
 Cliente → API Gateway → registro Lambda → DynamoDB + URL firmada
@@ -298,7 +298,7 @@ Para retomar el proyecto localizar la primera etapa sin aceptar. Si está espera
 |---|---|---|---|
 | E1 | Verificada localmente | A1–A4 aprobadas, revisión independiente realizada | Equipo indicó seguir a E2 |
 | E2 | Verificada localmente | B1–B9, revisión independiente y regresiones | Equipo indicó seguir a E3 |
-| E3 | Verificada localmente | [C1–C5 y revisión](docs/ENSAYO-E3.md) | Esperando feedback |
+| E3 | Verificada localmente | C1–C5 y revisión | Esperando feedback |
 | E4 | Reservada para el final | D1–D4 pendientes | Pendiente |
 
 Copiar esta ficha al cerrar cada etapa o registrar un bloqueo relevante.
@@ -332,7 +332,7 @@ Próxima tarea habilitada
 
 ### E2 · 11 de diciembre de 2026 · A la espera de feedback
 
-**Resultado** — Terraform conectó los consumidores de ingesta, transcripción y cierre y el GET de seguimiento. Las cinco capas se probaron en Ministack con la API y colas reales del simulador. El ETL por lotes se activa desde el comando del operador. No se desplegó nada en AWS. La cuenta futura será personal, ver [preparación](docs/PREPARAR-AWS.md).
+**Resultado** — Terraform conectó los consumidores de ingesta, transcripción y cierre y el GET de seguimiento. Las cinco capas se probaron en Ministack con la API y colas reales del simulador. El ETL por lotes se activa desde el comando del operador. No se desplegó nada en AWS. La cuenta futura será personal.
 
 - Reproducción desde la raíz según [README](README.md), con Python 3.11, FFmpeg 8.1.2, faster-whisper 1.2.1, CTranslate2 4.9.2 y Whisper Base multilingüe en CPU int8. La revisión y los SHA-256 están en [el preparador](scripts/modelo.py). Pesos locales de unos 148 MiB, ZIP de código de 68 KiB. El ejecutor Python lee el modelo desde el host, sin imagen Docker en E2. ECR e imagen de nube se miden en E4.
 - Cambio solicitado por el equipo — dos segundos de contexto antes y después de cada corte, con ventanas de hasta 30 segundos y preferencia por pausas. Los campos start_ms y end_ms describen el núcleo lógico. El manifiesto almacena inicio, fin, antes y después en muestras de 16 kHz. La unión usa marcas por palabra y coincidencias cercanas al límite, con tolerancia de 350 ms.
@@ -344,6 +344,6 @@ Próxima tarea habilitada
 
 ### E3 · Resultado del ensayo y cambio de motor
 
-- Verificados C1–C5 con dos empresas, JWT, denegaciones, DLQ, cierres concurrentes, B9 y estado nuevo de Terraform. Ver [guion y límites](docs/ENSAYO-E3.md), [IAM](infra/IAM.md) y [recuperación](docs/RECUPERACION.md).
+- Verificados C1–C5 con dos empresas, JWT, denegaciones, DLQ, cierres concurrentes, B9 y estado nuevo de Terraform. Ver [IAM](infra/IAM.md) y [recuperación](scripts/recuperacion.py).
 - Revisión adversarial de la cola compartida. Se corrigieron el salto de verificaciones y la carrera entre éxito y vencimiento. Se añadieron pruebas de ambos casos, de envío interrumpido y de conflicto de trabajo. El revisor confirmó las correcciones.
 - El equipo autorizó cambiar el motor en AWS. La implementación de la ruta gestionada se validó con dobles de prueba y planes simulados. No se desplegó en AWS. El acceso real, la calidad de Transcribe y el costo siguen pendientes de E4.
