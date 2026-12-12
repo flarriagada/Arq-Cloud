@@ -10,7 +10,7 @@
 
 Para repetir C1–C4 con el entorno local actualizado y el reclamo sintético preparado, ejecutar `python scripts/ensayo_e3.py`. Si vienes de E2, repetir plan y apply antes del ensayo para incorporar Cognito y los nuevos handlers. C5 se realiza con un servidor y estado nuevos según el guion.
 
-El POST de API Gateway invoca Lambda, reserva la llamada en DynamoDB y entrega una URL temporal. El cliente hace PUT a S3 y la notificación de `raw/` llega a SQS. Tres funciones Lambda consumen las colas de ingesta, segmentos y cierre. FFmpeg detecta pausas y faster-whisper transcribe en CPU. El cierre clasifica y publica el resultado en DynamoDB. Un operador lanza el ETL por lotes y consulta el Parquet con SQLite. Cognito y API Gateway validan el acceso. Cada empresa usa su propio cliente de carga y sus supervisores solo pueden leer resultados de esa empresa. Los comandos de demo admiten `--empresa empresa_b` y usan `empresa_a` por defecto. Usar solo audios sintéticos o propios sin datos personales.
+El POST de API Gateway invoca Lambda, reserva la llamada en DynamoDB y entrega una URL temporal. El cliente hace PUT a S3 y la notificación de `raw/` llega a SQS. Tres funciones Lambda consumen las colas de ingesta, segmentos y cierre. FFmpeg detecta pausas y faster-whisper transcribe en CPU. El cierre clasifica y publica el resultado en DynamoDB. Un operador lanza el ETL por lotes y consulta el Parquet con SQLite. Cognito y API Gateway validan el acceso. Cada empresa usa su propio cliente de carga y sus supervisores solo pueden leer resultados de esa empresa. Los comandos de demo admiten `--empresa empresa_b` y usan `empresa_a` por defecto. Usar la muestra pública incluida o audios sintéticos o propios sin datos personales.
 
 ### 1. Preparar el proyecto
 
@@ -48,6 +48,16 @@ El cliente usa las salidas `api_url`, `audio_bucket`, `ingest_queue_url` y `sour
 El ZIP local utiliza el intérprete de la .venv del simulador, los pesos y el ejecutable de FFmpeg del host. El módulo común también admite Amazon Transcribe en E4 con una sola cola para iniciar y verificar cada trabajo.
 
 ### 3. Demostrar las cinco capas
+
+**Opción con audio real incluido en Git.** En cualquier sistema, con el entorno local listo, procesar este [fragmento de 60 segundos de AxonData](muestras/README.md) bajo licencia CC BY-NC 4.0.
+
+```sh
+python scripts/demo.py --audio muestras/llamada-60s.wav
+```
+
+Verificar una llamada nueva y una sola fila para su ID tras la reentrega. El minuto trata del envío de un comprobante y puede quedar sin clasificar. Para demostrar un reclamo positivo se usa el ejemplo siguiente.
+
+**Opción con reclamo sintético.**
 
 En macOS, crear dos WAV con la voz sintética Paulina. El largo repite cinco veces el mismo reclamo de facturación. El primer comando también mide el tiempo en frío y caliente.
 
