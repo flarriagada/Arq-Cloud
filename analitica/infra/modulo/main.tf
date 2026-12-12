@@ -236,10 +236,17 @@ resource "aws_glue_catalog_table" "llamadas" {
   }
 }
 
+variable "vaciar_historial_workgroup" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Permitir destruir el historial del grupo Athena exclusivo de la demo al retirarlo. No vacía buckets."
+}
+
 resource "aws_athena_workgroup" "demo" {
   count         = var.servicios_gestionados ? 1 : 0
   name          = "${var.prefijo}-demo"
-  force_destroy = false
+  force_destroy = var.vaciar_historial_workgroup
   configuration {
     enforce_workgroup_configuration    = true
     publish_cloudwatch_metrics_enabled = false
